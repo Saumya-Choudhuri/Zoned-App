@@ -5208,13 +5208,16 @@
     function ask(title, choices) {
       const o = document.createElement("div");
       o.id = "ask";
-      o.style.cssText = "position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;padding:32px";
-      o.innerHTML = `<div style="background:#fff;color:#111;border-radius:18px;width:100%;max-width:300px;text-align:center;overflow:hidden"><p style="padding:18px;font-weight:600"></p></div>`;
+      const themed = document.querySelector("[data-app-theme]");
+      ["data-app-theme", "data-app-profile"].forEach((k) => themed?.hasAttribute(k) && o.setAttribute(k, themed.getAttribute(k)));
+      o.style.cssText = "position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.45);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);display:flex;align-items:flex-end;justify-content:center;padding:12px 12px 28px";
+      o.innerHTML = `<div class="sheet-enter" style="background:var(--z-elev);color:var(--z-ink);border:1px solid var(--z-line);border-radius:26px;width:100%;max-width:380px;text-align:center;padding:8px 16px 16px"><div style="width:36px;height:4px;border-radius:4px;background:var(--z-ink);opacity:.25;margin:0 auto"></div><p style="padding:18px 4px;font-size:16px;font-weight:600"></p></div>`;
       o.querySelector("p").textContent = title;
       [...choices, ["Cancel"]].forEach(([text, run, red]) => {
         const b = document.createElement("button");
         b.textContent = text;
-        b.style.cssText = `display:block;width:100%;padding:13px;border-top:1px solid #ddd;color:${red ? "#ff3b30" : "#0071e3"}`;
+        const main = text !== "Cancel" && !red;
+        b.style.cssText = `display:block;width:100%;padding:13px;margin-top:8px;border-radius:99px;font-size:15px;font-weight:600;background:${main ? "var(--z-blue)" : "var(--z-fill)"};color:${main ? "#fff" : red ? "#ff3b30" : "var(--z-ink)"}`;
         b.onclick = () => { o.remove(); if (run) run(); };
         o.firstChild.appendChild(b);
       });
@@ -5394,8 +5397,7 @@
     }, { capture: true, passive: true });
 
     // Sheet extras, droplet, red line, tone setting
-    let lastLeft = "0px", lastTab = "", centre = true, lastLine = null, touched = 0;
-    ["touchstart", "touchmove", "touchend"].forEach((n) => document.addEventListener(n, () => (touched = Date.now()), { capture: true, passive: true }));
+    let lastLeft = "0px", lastTab = "", centre = true;
     document.addEventListener("visibilitychange", () => (centre = true));
     setInterval(() => {
       const panel = $('#composer-backdrop > *');
@@ -5419,14 +5421,11 @@
         lastTab = state.tab;
       }
       const line = $("#now-line"), sc = $("#schedule-scroll");
+      if (!line) centre = true;
       if (line && sc && line.offsetParent && !state.dragging) {
         const d = new Date(), top = ((d.getHours() * 60 + d.getMinutes() - TL_START_HOUR * 60) / 60) * TL_HOUR_PX + "px";
-        if (line.style.top !== top) { line.style.top = top; centre = true; }
-        if (line !== lastLine || centre || Date.now() - touched > 8000) {
-          const off = line.getBoundingClientRect().top - sc.getBoundingClientRect().top - sc.clientHeight / 2;
-          if (Math.abs(off) > 2) sc.scrollTop += off;
-          lastLine = line; centre = false;
-        }
+        if (line.dataset.top !== top) { line.style.top = top; line.dataset.top = top; }
+        if (centre) { sc.scrollTop += line.getBoundingClientRect().top - sc.getBoundingClientRect().top - sc.clientHeight / 2; centre = false; }
       }
     }, 120);
 
@@ -5489,7 +5488,7 @@
       });
     }, { capture: true, passive: true });
 
-    // Zoned build: native-alarms-1228
+    // Zoned build: scroll-dialog-1228
     const look = document.createElement("style");
     look.textContent = `body[data-layout=full] #composer-backdrop>*{height:100%!important;max-height:100%!important;border-radius:0!important}
       body[data-layout=card] #composer-backdrop{justify-content:center!important;align-items:center!important;padding:14px}
