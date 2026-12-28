@@ -844,8 +844,8 @@
   <script>
 
     const FREE_DAYS_LIMIT = 14;
-    const TL_START_HOUR = 8;
-    const TL_END_HOUR = 20;
+    const TL_START_HOUR = 0;
+    const TL_END_HOUR = 24;
     const TL_HOUR_PX = 46;
 
     const _nowInit = new Date();
@@ -2151,7 +2151,7 @@
                   }).join("")}
 
                   ${showNowLine ? `
-                    <div class="absolute left-[46px] right-1 flex items-center pointer-events-none z-20" style="top:${nowLineTop}px;transform:translateY(-50%);">
+                    <div id="now-line" class="absolute left-[46px] right-1 flex items-center pointer-events-none z-20" style="top:${nowLineTop}px;transform:translateY(-50%);">
                       <span class="w-2.5 h-2.5 rounded-full shrink-0 -ml-1" style="background:#ff3b30;"></span>
                       <span class="flex-1 h-[2px]" style="background:#ff3b30;"></span>
                     </div>
@@ -3412,8 +3412,8 @@
               ${state.composerType === "time" && state.composerRemind ? `
                 <div class="px-4 py-3 flex items-center justify-between gap-3" style="border-top: 0.5px solid var(--z-line);">
                   <span class="text-[13px]" style="color: var(--z-ink-2);">Notify</span>
-                  <div class="grid grid-cols-3 gap-0.5 p-0.5 rounded-[9px]" style="background: var(--z-fill);">
-                    ${[5, 10, 15].map((m) => `
+                  <div class="grid grid-cols-4 gap-0.5 p-0.5 rounded-[9px]" style="background: var(--z-fill);">
+                    ${[1, 5, 10, 15].map((m) => `
                       <button type="button" data-cremind="${m}" class="cremind-btn px-3 py-1 rounded-[7px] text-[12px] cursor-pointer tabular-nums transition-all" style="${state.composerRemindMin === m ? "background:var(--z-elev);box-shadow:var(--z-seg-shadow);color:var(--z-ink);font-weight:600;" : "color:var(--z-ink-2);font-weight:500;"}">${m}m</button>
                     `).join("")}
                   </div>
@@ -5282,16 +5282,10 @@
       if (!g) return;
       const dx = e.changedTouches[0].clientX - g.x, dy = e.changedTouches[0].clientY - g.y, at = g;
       g = null;
-      if (at.sheet) {
-        if (dy > 90 && Math.abs(dx) < 70 && at.atTop && !at.block) {
-          const close = () => at.sheet.querySelector('[id$="backdrop"]')?.click();
-          const typed = state.composerOpen && !state.editingTaskId && at.sheet.querySelector("input")?.value;
-          typed ? ask("Discard this task?", [["Discard", close, true]]) : close();
-        }
-        return;
-      }
+      if (at.sheet) return;
       if (Math.abs(dx) < 60 || Math.abs(dy) > 45) return;
       if (at.task) { if (dx < 0) confirmDelete(at.task.dataset.dragTask); return; }
+      if (e.target.closest(":has(>.app-tab-btn)")) return;
       if (at.block || state.zen || state.onboardingOpen || state.view !== "app") return;
       const tabs = ["focus", "schedule", "streaks", "insights"], next = tabs[tabs.indexOf(state.tab) + (dx < 0 ? 1 : -1)];
       if (!next) return;
@@ -5313,6 +5307,157 @@
       ask("Focus: run your timer. Schedule: plan your day. Streaks: keep your run. Insights: see your time. Swipe to move between them.", []);
       document.querySelector("#ask button").textContent = "Got it";
     }, 1500);
+
+    const $ = (q) => document.querySelector(q), store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch {} return null; };
+    const st = document.createElement("style");
+    st.textContent = `:has(>.app-tab-btn){position:relative;transition:transform .3s;background:linear-gradient(160deg,color-mix(in srgb,var(--z-blue) 10%,transparent),color-mix(in srgb,var(--z-elev) 30%,transparent))!important;backdrop-filter:blur(14px) saturate(220%) brightness(1.06)!important;box-shadow:inset 0 1px 1px rgba(255,255,255,.8),inset 0 -1px 2px rgba(255,255,255,.35),0 10px 30px rgba(0,0,0,.16)!important}
+      body[data-t] .app-tab-btn[data-tab]{background:none!important;box-shadow:none!important;position:relative;z-index:1}
+      #drop{position:absolute;top:4px;bottom:4px;border-radius:24px;background:color-mix(in srgb,var(--z-blue) 16%,transparent);box-shadow:inset 0 1px 2px rgba(255,255,255,.9),inset 0 -2px 6px color-mix(in srgb,var(--z-blue) 25%,transparent);transition:left .35s cubic-bezier(.3,1.4,.5,1),transform .2s}
+      @property --a{syntax:"<angle>";inherits:false;initial-value:0deg} @keyframes glow{to{--a:360deg}}
+      #copy-days{position:static!important;transform:none!important;display:block;margin:8px auto;border:2px solid transparent!important;color:var(--z-blue)!important;background:linear-gradient(var(--z-elev),var(--z-elev)) padding-box,conic-gradient(from var(--a),transparent,var(--z-blue),transparent 40%) border-box!important;box-shadow:0 0 16px color-mix(in srgb,var(--z-blue) 45%,transparent)!important;animation:glow 2.5s linear infinite}`;
+    document.head.appendChild(st);
+
+    // Reminder tones
+    const TONES = { Chime: [660, 880], Bell: [988, 1319, 988], Marimba: [523, 659, 784], Pulse: [440, 440, 440] };
+    function tone(name) {
+      try {
+        const c = new AudioContext();
+        (TONES[name] || TONES.Chime).forEach((hz, i) => {
+          const o = c.createOscillator(), v = c.createGain(), t = c.currentTime + i * 0.22;
+          o.frequency.value = hz; v.gain.setValueAtTime(0.25, t); v.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
+          o.connect(v).connect(c.destination); o.start(t); o.stop(t + 0.5);
+        });
+      } catch {}
+    }
+    playChime = () => tone(store("zoned_tone"));
+
+    // Custom labels
+    const BASE = [...CATEGORY_LIST];
+    let labels = []; try { labels = JSON.parse(store("zoned_labels") || "[]"); } catch {}
+    const addCat = (l) => { CATEGORIES[l.id] = { id: l.id, label: l.label.replace(/[<>&"]/g, ""), light: l.color, dark: l.color, softLight: l.color + "22", softDark: l.color + "33" }; if (!CATEGORY_LIST.includes(l.id)) CATEGORY_LIST.push(l.id); };
+    labels.forEach(addCat);
+    const saveLabels = () => store("zoned_labels", JSON.stringify(labels));
+    function labelBox(old) {
+      ask(old ? "Rename label" : "New label", ["#af52de", "#ff2d55", "#ff9500", "#30b0c7"].map((color, i) => [["Save purple", "Save pink", "Save orange", "Save teal"][i], () => {
+        const name = input.value.trim(); if (!name) return;
+        const l = old || { id: "l" + Date.now() }; l.label = name; l.color = color;
+        if (!old) labels.push(l);
+        addCat(l); saveLabels(); if (state.composerOpen) state.composerCategory = l.id; render(); renderComposerSheet();
+      }]));
+      const input = document.createElement("input");
+      input.placeholder = "Label name"; input.value = old ? old.label : "";
+      input.style.cssText = "width:85%;margin:0 0 12px;padding:10px;border:1px solid #ddd;border-radius:10px";
+      $("#ask p").after(input);
+    }
+    function labelMenu(l) {
+      const count = state.tasks.filter((t) => t.categoryId === l.id).length;
+      ask(l.label, [["Rename", () => labelBox(l)], ["Delete", () => ask(`Delete ${l.label}? Its ${count} tasks move to Other.`, [["Delete", () => {
+        state.tasks.forEach((t) => t.categoryId === l.id && (t.categoryId = "other"));
+        focusLog.forEach((x) => x.c === l.id && (x.c = "other")); store("zoned_log", JSON.stringify(focusLog));
+        labels = labels.filter((x) => x !== l); saveLabels(); CATEGORY_LIST.splice(CATEGORY_LIST.indexOf(l.id), 1); delete CATEGORIES[l.id];
+        state.composerCategory = "other"; render(); renderComposerSheet();
+      }, true]]), true]]);
+    }
+    let hold;
+    document.addEventListener("touchstart", (e) => {
+      const chip = e.target.closest("[data-ccat]"), l = chip && !BASE.includes(chip.dataset.ccat) && labels.find((x) => x.id === chip.dataset.ccat);
+      if (l) hold = setTimeout(() => { nativeHaptic("tap"); labelMenu(l); }, 550);
+    }, { passive: true });
+    ["touchend", "touchmove", "touchcancel"].forEach((n) => document.addEventListener(n, () => clearTimeout(hold), { passive: true }));
+
+    // Past time guard
+    const dateOf = (key) => { const [y, m, d] = key.split("-").map(Number); return new Date(y, m - 1, d); };
+    const isPast = (key, min) => dateOf(key).getTime() + min * 60000 <= Date.now();
+    document.addEventListener("click", (e) => {
+      const b = e.target.closest("button");
+      if (!b || !state.composerOpen || !b.closest('[id$="sheet-mount"]') || !/^(Continue|Save|Add|Create)/.test(b.textContent.trim())) return;
+      const old = state.tasks.find((t) => t.id === state.editingTaskId);
+      if (old ? old.startMin === state.composerStartMin && old.dateKey === state.selectedDateKey : state.composerStep < 2) return;
+      if (isPast(state.selectedDateKey, state.composerStartMin)) { e.stopPropagation(); nativeHaptic("tap"); ask("This time has already passed. Pick a later time.", []); }
+    }, true);
+    let moved;
+    document.addEventListener("touchstart", (e) => {
+      const el = e.target.closest("[data-drag-task]"), t = el && state.tasks.find((x) => String(x.id) === el.dataset.dragTask);
+      moved = t && { t, key: t.dateKey, min: t.startMin };
+    }, { capture: true, passive: true });
+    document.addEventListener("touchend", () => {
+      const m = moved; moved = null;
+      if (m) setTimeout(() => {
+        if ((m.t.startMin === m.min && m.t.dateKey === m.key) || isPast(m.key, m.min) === isPast(m.t.dateKey, m.t.startMin)) return;
+        nativeHaptic("tap");
+        ask(isPast(m.t.dateKey, m.t.startMin) ? "This time has already passed. Move anyway?" : "Move to an upcoming time?", [["Move"]]);
+        [...document.querySelectorAll("#ask button")].pop().onclick = () => { $("#ask").remove(); m.t.startMin = m.min; m.t.dateKey = m.key; render(); };
+      }, 150);
+    }, { passive: true });
+
+    // Sheet extras, droplet, red line, tone setting
+    let lastLeft = "0px", lastTab = "", centre = true;
+    document.addEventListener("visibilitychange", () => (centre = true));
+    setInterval(() => {
+      const panel = $('#composer-backdrop > *');
+      const copy = $("#copy-days"); if (panel && copy && copy.parentElement === document.body) panel.appendChild(copy);
+      if (panel && state.editingTaskId && !$("#steps")) {
+        const d = document.createElement("div"); d.id = "steps"; d.style.cssText = "display:flex;justify-content:center;gap:20px;padding:6px;font-size:13px";
+        ["Name", "Schedule", "Reminder"].forEach((n, i) => { const b = document.createElement("button"); b.textContent = n; b.style.color = state.composerStep === i + 1 ? "var(--z-blue)" : "var(--z-ink-3)"; b.onclick = () => { state.composerStep = i + 1; renderComposerSheet(); }; d.appendChild(b); });
+        panel.appendChild(d);
+      }
+      const chip = $("[data-ccat]");
+      if (chip && !$("#add-label")) { const b = document.createElement("button"); b.id = "add-label"; b.type = "button"; b.textContent = "+"; b.style.cssText = "padding:4px 14px;border-radius:99px;border:1px solid var(--z-line);color:var(--z-blue);flex:none"; b.onclick = () => labelBox(); chip.parentElement.appendChild(b); }
+      const theme = $("#theme-backdrop > *");
+      if (theme && !$("#tones")) {
+        const d = document.createElement("div"); d.id = "tones"; d.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;padding:10px;font-size:13px;color:var(--z-ink)";
+        d.innerHTML = '<b style="width:100%">Reminder tone</b>';
+        Object.keys(TONES).forEach((n) => { const b = document.createElement("button"); b.textContent = n; const paint = () => (b.style.cssText = `padding:8px 14px;border-radius:99px;border:2px solid ${(store("zoned_tone") || "Chime") === n ? "var(--z-blue)" : "var(--z-line)"}`); paint(); b.onclick = () => { store("zoned_tone", n); tone(n); d.remove(); }; d.appendChild(b); });
+        theme.appendChild(d);
+      }
+      const tab = $(`.app-tab-btn[data-tab="${state.tab}"]`);
+      if (tab) {
+        let drop = $("#drop");
+        if (!drop) { drop = document.createElement("span"); drop.id = "drop"; drop.style.left = lastLeft; tab.parentElement.appendChild(drop); drop.offsetWidth; }
+        drop.style.width = tab.offsetWidth + "px";
+        if (!drop.dataset.drag) drop.style.left = lastLeft = tab.offsetLeft + "px";
+        if (state.tab !== lastTab) { centre = true; tab.parentElement.style.transform = ""; }
+        lastTab = state.tab;
+      }
+      const line = $("#now-line"), sc = $("#schedule-scroll");
+      if (centre && line && sc && line.offsetParent) { sc.scrollTop += line.getBoundingClientRect().top - sc.getBoundingClientRect().top - sc.clientHeight / 2; centre = false; }
+    }, 120);
+
+    // Droplet follows finger; bar hides on scroll; sheets follow swipe
+    let lastY = new WeakMap(), sheet = null;
+    document.addEventListener("scroll", (e) => {
+      const el = e.target, nav = $(".app-tab-btn")?.parentElement;
+      if (!nav || !el.scrollTop && el.scrollTop !== 0 || el.closest('[id$="sheet-mount"]')) return;
+      const d = el.scrollTop - (lastY.get(el) ?? el.scrollTop); lastY.set(el, el.scrollTop);
+      if (d > 4) nav.style.transform = "translateY(130%)"; else if (d < -4 || el.scrollTop < 5) nav.style.transform = "";
+    }, true);
+    document.addEventListener("touchstart", (e) => {
+      const m = e.target.closest('[id$="sheet-mount"]'), panel = m?.querySelector('[id$="backdrop"] > *');
+      let el = e.target; while (el && el !== m && !el.scrollTop) el = el.parentElement;
+      sheet = panel && el === m && !e.target.closest("svg,input") ? { panel, m, x: e.touches[0].clientX, y: e.touches[0].clientY, at: Date.now(), d: 0 } : null;
+    }, { passive: true });
+    document.addEventListener("touchmove", (e) => {
+      const p = e.touches[0], nav = e.target.closest(":has(>.app-tab-btn)"), drop = $("#drop");
+      if (nav && drop) { drop.dataset.drag = "1"; drop.style.left = Math.max(0, Math.min(nav.offsetWidth - drop.offsetWidth, p.clientX - nav.getBoundingClientRect().left - drop.offsetWidth / 2)) + "px"; drop.style.transform = "scale(1.12,.94)"; }
+      if (!sheet) return;
+      const dy = p.clientY - sheet.y;
+      if (dy < 10 || Math.abs(p.clientX - sheet.x) > dy) return;
+      e.preventDefault(); sheet.d = dy; sheet.panel.style.animation = sheet.panel.style.transition = "none"; sheet.panel.style.transform = `translateY(${dy}px)`;
+    }, { passive: false });
+    document.addEventListener("touchend", (e) => {
+      const drop = $("#drop");
+      if (drop?.dataset.drag) {
+        delete drop.dataset.drag; drop.style.transform = "";
+        const x = e.changedTouches[0].clientX, hit = [...document.querySelectorAll(".app-tab-btn")].find((b) => { const r = b.getBoundingClientRect(); return x >= r.left && x <= r.right; });
+        if (hit && hit.dataset.tab !== state.tab) { state.tab = hit.dataset.tab; render(); }
+      }
+      const h = sheet; sheet = null;
+      if (!h || !h.d) return;
+      const back = () => { h.panel.style.transition = "transform .25s"; h.panel.style.transform = ""; };
+      if (h.d < 110 && !(h.d > 40 && h.d / (Date.now() - h.at) > 0.5)) return back();
+      const close = () => { h.panel.style.transition = "transform .2s"; h.panel.style.transform = "translateY(110%)"; setTimeout(() => h.m.querySelector('[id$="backdrop"]')?.click(), 200); };
+      if (state.composerOpen && !state.editingTaskId && h.m.querySelector("input")?.value) { back(); ask("Discard this task?", [["Discard", close, true]]); } else close();
+    }, { passive: true });
 
     render();
     if (!state.onboardingSeen) {
