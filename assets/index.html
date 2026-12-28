@@ -4935,6 +4935,7 @@
 
     // Native Android Bridge Helpers (graceful no-op on plain web)
     function nativeHaptic(type = "tap") {
+      try { if (navigator.vibrate && navigator.vibrate(type === "strong" ? 60 : 30)) return; } catch {}
       if (window.ZonedNative) {
         try { window.ZonedNative.haptic(type); } catch {}
       }
@@ -5319,7 +5320,7 @@
 
     // Reminder tones
     const TONES = { Chime: [660, 880], Bell: [988, 1319, 988], Marimba: [523, 659, 784], Pulse: [440, 440, 440] };
-    function tone(name) {
+    let tone = function (name) {
       try {
         const c = new AudioContext();
         (TONES[name] || TONES.Chime).forEach((hz, i) => {
@@ -5328,7 +5329,7 @@
           o.connect(v).connect(c.destination); o.start(t); o.stop(t + 0.5);
         });
       } catch {}
-    }
+    };
     playChime = () => tone(store("zoned_tone"));
 
     // Custom labels
@@ -5458,6 +5459,29 @@
       const close = () => { h.panel.style.transition = "transform .2s"; h.panel.style.transform = "translateY(110%)"; setTimeout(() => h.m.querySelector('[id$="backdrop"]')?.click(), 200); };
       if (state.composerOpen && !state.editingTaskId && h.m.querySelector("input")?.value) { back(); ask("Discard this task?", [["Discard", close, true]]); } else close();
     }, { passive: true });
+
+    // One shared audio context, woken by the first touch
+    let audio;
+    const wake = () => { try { audio = audio || new AudioContext(); if (audio.state === "suspended") audio.resume(); } catch {} return audio; };
+    ["touchstart", "touchend", "click"].forEach((n) => document.addEventListener(n, wake, { capture: true, passive: true }));
+    function beep(hz, delay, length, level) {
+      const c = wake(); if (!c) return;
+      const o = c.createOscillator(), v = c.createGain(), t = c.currentTime + delay;
+      o.frequency.value = hz; v.gain.setValueAtTime(level, t); v.gain.exponentialRampToValueAtTime(0.001, t + length);
+      o.connect(v).connect(c.destination); o.start(t); o.stop(t + length);
+    }
+    tone = (name) => (TONES[name] || TONES.Chime).forEach((hz, i) => beep(hz, i * 0.22, 0.5, 0.5));
+    // Timer dial: a click and a tick for every minute
+    let dialValue = "";
+    const readDial = () => document.getElementById("live-timer-readout")?.textContent.trim() || "";
+    document.addEventListener("touchstart", () => (dialValue = readDial()), { capture: true, passive: true });
+    document.addEventListener("touchmove", (e) => {
+      if (state.tab !== "focus" || state.running || !e.target.closest("svg")) return;
+      requestAnimationFrame(() => {
+        const now = readDial();
+        if (now && now !== dialValue) { dialValue = now; nativeHaptic("tap"); beep(1800, 0, 0.03, 0.2); }
+      });
+    }, { capture: true, passive: true });
 
     render();
     if (!state.onboardingSeen) {
