@@ -3463,7 +3463,9 @@
                   }).join("")}
                 </div>
               </div>
-              ${isEditing
+              ${step < 3
+                ? `<button type="button" onclick="document.getElementById('btn-step-next').click()" class="w-14 text-right text-[15px] font-semibold cursor-pointer py-1 press-spring" style="color: var(--z-blue);">Next</button>`
+                : isEditing
                 ? `<button type="button" id="btn-header-save" class="w-14 text-right text-[15px] font-semibold cursor-pointer py-1 press-spring" style="color: var(--z-blue);">Save</button>`
                 : `<div class="w-14 shrink-0"></div>`
               }
@@ -5377,11 +5379,11 @@
       if (isPast(state.selectedDateKey, state.composerStartMin)) { e.stopPropagation(); nativeHaptic("tap"); ask("This time has already passed. Pick a later time.", []); }
     }, true);
     let moved;
-    document.addEventListener("touchstart", (e) => {
+    window.addEventListener("pointerdown", (e) => {
       const el = e.target.closest("[data-drag-task]"), t = el && state.tasks.find((x) => String(x.id) === el.dataset.dragTask);
       moved = t && { t, key: t.dateKey, min: t.startMin };
     }, { capture: true, passive: true });
-    document.addEventListener("touchend", () => {
+    window.addEventListener("pointerup", () => {
       const m = moved; moved = null;
       if (m) setTimeout(() => {
         if ((m.t.startMin === m.min && m.t.dateKey === m.key) || isPast(m.key, m.min) === isPast(m.t.dateKey, m.t.startMin)) return;
@@ -5389,19 +5391,15 @@
         ask(isPast(m.t.dateKey, m.t.startMin) ? "This time has already passed. Move anyway?" : "Move to an upcoming time?", [["Move"]]);
         [...document.querySelectorAll("#ask button")].pop().onclick = () => { $("#ask").remove(); m.t.startMin = m.min; m.t.dateKey = m.key; render(); };
       }, 150);
-    }, { passive: true });
+    }, { capture: true, passive: true });
 
     // Sheet extras, droplet, red line, tone setting
-    let lastLeft = "0px", lastTab = "", centre = true;
+    let lastLeft = "0px", lastTab = "", centre = true, lastLine = null, touched = 0;
+    ["touchstart", "touchmove", "touchend"].forEach((n) => document.addEventListener(n, () => (touched = Date.now()), { capture: true, passive: true }));
     document.addEventListener("visibilitychange", () => (centre = true));
     setInterval(() => {
       const panel = $('#composer-backdrop > *');
       const copy = $("#copy-days"); if (panel && copy && copy.parentElement === document.body) panel.appendChild(copy);
-      if (panel && state.editingTaskId && !$("#steps")) {
-        const d = document.createElement("div"); d.id = "steps"; d.style.cssText = "display:flex;justify-content:center;gap:20px;padding:6px;font-size:13px";
-        ["Name", "Schedule", "Reminder"].forEach((n, i) => { const b = document.createElement("button"); b.textContent = n; b.style.color = state.composerStep === i + 1 ? "var(--z-blue)" : "var(--z-ink-3)"; b.onclick = () => { state.composerStep = i + 1; renderComposerSheet(); }; d.appendChild(b); });
-        panel.appendChild(d);
-      }
       const chip = $("[data-ccat]");
       if (chip && !$("#add-label")) { const b = document.createElement("button"); b.id = "add-label"; b.type = "button"; b.textContent = "+"; b.style.cssText = "padding:4px 14px;border-radius:99px;border:1px solid var(--z-line);color:var(--z-blue);flex:none"; b.onclick = () => labelBox(); chip.parentElement.appendChild(b); }
       const theme = $("#theme-backdrop > *");
@@ -5421,7 +5419,15 @@
         lastTab = state.tab;
       }
       const line = $("#now-line"), sc = $("#schedule-scroll");
-      if (centre && line && sc && line.offsetParent) { sc.scrollTop += line.getBoundingClientRect().top - sc.getBoundingClientRect().top - sc.clientHeight / 2; centre = false; }
+      if (line && sc && line.offsetParent && !state.dragging) {
+        const d = new Date(), top = ((d.getHours() * 60 + d.getMinutes() - TL_START_HOUR * 60) / 60) * TL_HOUR_PX + "px";
+        if (line.style.top !== top) { line.style.top = top; centre = true; }
+        if (line !== lastLine || centre || Date.now() - touched > 8000) {
+          const off = line.getBoundingClientRect().top - sc.getBoundingClientRect().top - sc.clientHeight / 2;
+          if (Math.abs(off) > 2) sc.scrollTop += off;
+          lastLine = line; centre = false;
+        }
+      }
     }, 120);
 
     // Droplet follows finger; bar hides on scroll; sheets follow swipe
@@ -5482,6 +5488,73 @@
         if (now && now !== dialValue) { dialValue = now; nativeHaptic("tap"); beep(1800, 0, 0.03, 0.2); }
       });
     }, { capture: true, passive: true });
+
+    // Zoned build: swipe-alarm-1228
+    const look = document.createElement("style");
+    look.textContent = `body[data-layout=full] #composer-backdrop>*{height:100%!important;max-height:100%!important;border-radius:0!important}
+      body[data-layout=card] #composer-backdrop{justify-content:center!important;align-items:center!important;padding:14px}
+      body[data-layout=card] #composer-backdrop>*{border-radius:28px!important;max-height:88%!important}`;
+    document.head.appendChild(look);
+    document.body.dataset.layout = store("zoned_layout") || "sheet";
+    setInterval(() => {
+      const theme = $("#theme-backdrop > *");
+      if (!theme || $("#layouts")) return;
+      const box = document.createElement("div"); box.id = "layouts";
+      box.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;padding:10px;font-size:13px;color:var(--z-ink)";
+      box.innerHTML = '<b style="width:100%">New task layout</b>';
+      const paint = () => box.querySelectorAll("button").forEach((b) => (b.style.cssText = `padding:8px 14px;border-radius:99px;border:2px solid ${b.dataset.v === document.body.dataset.layout ? "var(--z-blue)" : "var(--z-line)"}`));
+      [["sheet", "Bottom sheet"], ["full", "Full screen"], ["card", "Floating card"]].forEach(([v, n]) => {
+        const b = document.createElement("button"); b.type = "button"; b.dataset.v = v; b.textContent = n;
+        b.onclick = () => { document.body.dataset.layout = v; store("zoned_layout", v); paint(); };
+        box.appendChild(b);
+      });
+      theme.appendChild(box); paint();
+    }, 150);
+
+    let sw = null;
+    document.addEventListener("touchstart", (e) => {
+      sw = state.composerOpen && e.target.closest("#composer-backdrop") && !e.target.closest("svg,input,.overflow-x-auto") ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
+    }, { capture: true, passive: true });
+    document.addEventListener("touchend", (e) => {
+      if (!sw) return;
+      const dx = e.changedTouches[0].clientX - sw.x, dy = e.changedTouches[0].clientY - sw.y; sw = null;
+      if (Math.abs(dx) < 60 || Math.abs(dy) > 45) return;
+      $(dx < 0 ? "#btn-step-next" : "#btn-step-back")?.click();
+    }, { capture: true, passive: true });
+
+    // Task reminders: notification plus a repeating tune, while the app is running
+    let asked = false;
+    const onPerm = window.__onNativeNotifPerm;
+    window.__onNativeNotifPerm = (status) => {
+      if (!asked) return onPerm(status);
+      asked = false; state.bgPermission = status === "granted" ? "granted" : "denied"; persistNativeState();
+    };
+    let rang = [];
+    try { rang = JSON.parse(store("zoned_rang") || "[]"); } catch {}
+    function ring(title, text) {
+      try { window.ZonedNative?.triggerAlert(title, text, getProfileAccent()); } catch {}
+      $("#ask")?.remove();
+      ask(title + ": " + text, [["Stop alarm", () => {}]]);
+      const box = $("#ask"), end = Date.now() + 60000;
+      const play = () => { if (!box?.isConnected || Date.now() > end) return; playChime(); nativeHaptic("strong"); setTimeout(play, 2000); };
+      play();
+    }
+    setInterval(() => {
+      if (!state.taskReminders) return;
+      const now = Date.now();
+      for (const t of state.tasks) {
+        if (!t.remind || t.done || t.completed || t.type !== "time" || !t.dateKey) continue;
+        if (state.bgPermission === "prompt" && !asked && window.ZonedNative && !state.composerOpen) { asked = true; try { window.ZonedNative.requestNotificationPermission(); } catch {} }
+        const start = dateOf(t.dateKey).getTime() + t.startMin * 60000;
+        const early = start - (t.remindMin || 0) * 60000;
+        const due = now >= start && now < start + 60000 ? "start" : now >= early && now < start ? "early" : "";
+        const key = [t.id, t.dateKey, t.startMin, t.remindMin, due].join("|");
+        if (!due || rang.includes(key)) continue;
+        rang = [...rang.slice(-50), key]; store("zoned_rang", JSON.stringify(rang));
+        ring(due === "start" ? "Time to start" : "Coming up", t.name + (due === "start" ? "" : " in " + Math.ceil((start - now) / 60000) + " min"));
+        break;
+      }
+    }, 3000);
 
     render();
     if (!state.onboardingSeen) {
