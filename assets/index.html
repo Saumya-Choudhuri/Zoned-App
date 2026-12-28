@@ -1898,7 +1898,15 @@
       return `<div class="pointer-events-none absolute inset-0 overflow-visible">${rays}</div>`;
     }
 
-    function renderAppView() {
+    function getLast7Days() {
+        const past = state.streakDays - (state.streakCompletedToday ? 1 : 0);
+        return [6, 5, 4, 3, 2, 1, 0].map((ago) => {
+          const d = new Date(); d.setDate(d.getDate() - ago);
+          return { label: "SMTWTFS"[d.getDay()], today: ago === 0, done: ago === 0 ? state.streakCompletedToday : ago <= past };
+        });
+      }
+
+      function renderAppView() {
       const t = getLiveTimeParts();
       const styleObj = CLOCK_STYLES[state.clockStyleIdx];
       const goalPct = getGoalPct();
@@ -2329,29 +2337,21 @@
               `).join("")}
             </div>
 
-            <!-- KPI 2-Column Grid -->
-            <div class="grid grid-cols-2 gap-2.5">
+            <!-- Total Focus -->
+            <div>
               <div class="z-card rounded-[20px] p-3.5">
                 <p class="text-[12px]" style="color: var(--z-ink-2);">Total Focus</p>
                 <p class="text-[21px] font-bold tracking-[-0.02em] tabular-nums mt-0.5">${formatMinsHuman(m.totalMins)}</p>
-              </div>
-              <div class="z-card rounded-[20px] p-3.5">
-                <p class="text-[12px]" style="color: var(--z-ink-2);">Notes Logged</p>
-                <p id="insights-sessions-count" class="text-[21px] font-bold tracking-[-0.02em] tabular-nums mt-0.5">${m.totalNotes}</p>
               </div>
             </div>
 
             <!-- Categorisation Donut / Daily Bar Graph -->
             <div id="insights-chart-card" class="z-card rounded-[22px] p-4 space-y-3">
               <div class="flex items-center justify-between gap-2 text-[12px]">
-                <span class="font-semibold">${state.insightsGraphMode === "categories" ? "Categorisation" : "Daily Focus"}</span>
-                <div id="insights-graph-seg" class="inline-flex p-[2px] rounded-lg" style="background: var(--z-fill);">
-                  <button type="button" data-gmode="categories" class="gmode-btn px-2 py-0.5 rounded-md text-[12px] font-semibold cursor-pointer" style="${state.insightsGraphMode === "categories" ? "background:var(--z-elev);box-shadow:var(--z-seg-shadow);color:var(--z-ink)" : "color:var(--z-ink-2)"}">Split</button>
-                  <button type="button" data-gmode="daily" class="gmode-btn px-2 py-0.5 rounded-md text-[12px] font-semibold cursor-pointer" style="${state.insightsGraphMode === "daily" ? "background:var(--z-elev);box-shadow:var(--z-seg-shadow);color:var(--z-ink)" : "color:var(--z-ink-2)"}">Daily</button>
-                </div>
+                <span class="font-semibold">${true ? "Categorisation" : "Daily Focus"}</span>
               </div>
 
-              ${state.insightsGraphMode === "categories" ? `
+              ${true ? `
                 <div class="flex flex-col items-center gap-3">
                   <div class="relative w-[124px] h-[124px] shrink-0 flex items-center justify-center">
                     <svg viewBox="0 0 116 116" class="w-[124px] h-[124px]" aria-label="Category breakdown donut chart">
@@ -2398,14 +2398,10 @@
             <!-- Breakdown Card: By Task (normal task-wise + notes) | By Category -->
             <div id="insights-breakdown" class="z-card rounded-[22px] p-4 space-y-3">
               <div class="flex items-center justify-between gap-2 text-[12px]">
-                <div id="insights-list-seg" class="inline-flex p-[2px] rounded-lg" style="background: var(--z-fill);">
-                  <button type="button" data-lmode="tasks" class="lmode-btn px-2.5 py-1 rounded-md text-[12px] font-semibold cursor-pointer" style="${state.insightsListMode === "tasks" ? "background:var(--z-elev);box-shadow:var(--z-seg-shadow);color:var(--z-ink)" : "color:var(--z-ink-2)"}">By Task</button>
-                  <button type="button" data-lmode="categories" class="lmode-btn px-2.5 py-1 rounded-md text-[12px] font-semibold cursor-pointer" style="${state.insightsListMode === "categories" ? "background:var(--z-elev);box-shadow:var(--z-seg-shadow);color:var(--z-ink)" : "color:var(--z-ink-2)"}">By Category</button>
-                </div>
                 <button type="button" id="btn-export-pdf" class="press-spring font-semibold cursor-pointer whitespace-nowrap" style="color: var(--z-blue);">Export</button>
               </div>
 
-              ${state.insightsListMode === "tasks" ? `
+              ${true ? `
                 <div class="space-y-3">
                   ${m.tasks.slice(0, 5).map((item, i) => {
                     const cat = getCat(item.categoryId);
