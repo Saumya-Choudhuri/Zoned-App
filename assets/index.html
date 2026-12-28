@@ -1485,7 +1485,7 @@
           bullets: [
             "Warm amber Activity ring pairs with a gentle breathing vector flame and streak count-up.",
             "7-day Apple Fitness–style mini-rings track each day's consistency at a glance.",
-            "Tap Complete Today's Goal (+15m) to trigger the spark celebration, Dynamic Island morph, and chime.",
+            "Tap Focus for Today's Goal to trigger the spark celebration, Dynamic Island morph, and chime.",
           ],
         },
         insights: {
@@ -1899,10 +1899,9 @@
     }
 
     function getLast7Days() {
-        const past = state.streakDays - (state.streakCompletedToday ? 1 : 0);
         return [6, 5, 4, 3, 2, 1, 0].map((ago) => {
           const d = new Date(); d.setDate(d.getDate() - ago);
-          return { label: "SMTWTFS"[d.getDay()], today: ago === 0, done: ago === 0 ? state.streakCompletedToday : ago <= past };
+          return { label: "SMTWTFS"[d.getDay()], today: ago === 0, done: dayMins(d) >= state.dailyGoal };
         });
       }
 
@@ -2240,7 +2239,7 @@
               </div>
 
               <button type="button" id="btn-complete-streak" class="press-spring w-full py-2.5 rounded-full text-[14px] font-semibold text-white cursor-pointer" style="background: var(--z-amber-deep);">
-                ${state.streakCompletedToday ? "Replay Streak Celebration" : "Complete Today's Goal (+15m)"}
+                ${state.streakCompletedToday ? "Replay Streak Celebration" : "Focus for Today's Goal"}
               </button>
             </div>
 
@@ -2248,7 +2247,7 @@
             <div id="streak-week-card" class="z-card rounded-[22px] p-4 space-y-3">
               <div class="flex items-center justify-between text-[12px]">
                 <span class="font-semibold">This Week</span>
-                <span class="tabular-nums font-medium" style="color: var(--z-ink-2);">${state.streakCompletedToday ? 7 : 6} of 7 days</span>
+                <span class="tabular-nums font-medium" style="color: var(--z-ink-2);">${weekChain.filter((x) => x.done).length} of 7 days</span>
               </div>
               <div class="grid grid-cols-7 gap-1 text-center">
                 ${weekChain.map((item) => {
@@ -2275,8 +2274,8 @@
             <!-- Milestones Grid -->
             <div class="grid grid-cols-3 gap-2">
               ${[
-                { title: "3 Days", sub: "Unlocked", unlocked: state.streakDays >= 3, pct: Math.min(100, Math.round((state.streakDays / 3) * 100)) },
-                { title: "7 Days", sub: "Unlocked", unlocked: state.streakDays >= 7, pct: Math.min(100, Math.round((state.streakDays / 7) * 100)) },
+                { title: "3 Days", sub: state.streakDays >= 3 ? "Unlocked" : "Locked", unlocked: state.streakDays >= 3, pct: Math.min(100, Math.round((state.streakDays / 3) * 100)) },
+                { title: "7 Days", sub: state.streakDays >= 7 ? "Unlocked" : "Locked", unlocked: state.streakDays >= 7, pct: Math.min(100, Math.round((state.streakDays / 7) * 100)) },
                 { title: "14 Days", sub: `${Math.min(14, state.streakDays)} of 14`, unlocked: state.streakDays >= 14, pct: Math.min(100, Math.round((state.streakDays / 14) * 100)) },
               ].map((m) => `
                 <div class="z-card rounded-[18px] p-3 text-center space-y-1.5">
@@ -4383,53 +4382,72 @@
       render();
     }
 
-    // Full-screen Zen: landscape flip clock or analog + calendar
-      const zfs = { real: false, analog: false, html: "" };
-      function zenFlip(t) {
-        return t.split(":").map((v) => `<div style="position:relative;background:#1c1c1e;border-radius:4vmin;padding:0 3vmin;font:700 ${t.length > 5 ? 30 : 46}vmin/1.35 'Oswald','Roboto Condensed',sans-serif;color:#d6d6d6;font-variant-numeric:tabular-nums">${v}<i style="position:absolute;left:0;right:0;top:50%;height:3px;background:#000"></i></div>`).join("");
+    // Full-screen Zen: flip clock, tap for controls, double tap to exit
+    const zfs = { real: false, analog: false, key: "", tap: 0, until: 0 };
+    try { zfs.analog = localStorage.getItem("zoned_analog") === "1"; } catch {}
+    function zenHalf(v, top, size) {
+      return `<div style="position:absolute;left:0;right:0;height:50%;${top ? "top:0;border-radius:3vmin 3vmin 0 0;border-bottom:1px solid #000" : "bottom:0;border-radius:0 0 3vmin 3vmin;border-top:1px solid #000"};overflow:hidden;background:#1c1c1e;backface-visibility:hidden"><div style="position:absolute;left:0;right:0;height:200%;${top ? "top:0" : "bottom:0"};display:flex;align-items:center;justify-content:center;font:700 ${size}vmin 'Roboto Condensed',sans-serif;color:#d6d6d6;font-variant-numeric:tabular-nums">${v}</div></div>`;
+    }
+    function zenFlip(box, parts) {
+      const w = parts.length > 2 ? 40 : 58, size = parts.length > 2 ? 30 : 46;
+      if (box.children.length !== parts.length) box.innerHTML = parts.map(() => `<div style="position:relative;width:${w}vmin;height:${w}vmin;perspective:600px"></div>`).join("");
+      parts.forEach((v, n) => {
+        const c = box.children[n], old = c.dataset.v;
+        if (old === v) return;
+        c.dataset.v = v;
+        if (old === undefined) { c.innerHTML = zenHalf(v, true, size) + zenHalf(v, false, size); return; }
+        c.innerHTML = zenHalf(v, true, size) + zenHalf(old, false, size) + zenHalf(old, true, size) + zenHalf(v, false, size);
+        const top = c.children[2], bot = c.children[3];
+        top.style.transformOrigin = "bottom"; bot.style.transformOrigin = "top";
+        top.animate([{ transform: "rotateX(0)" }, { transform: "rotateX(-90deg)" }], { duration: 250, easing: "ease-in", fill: "forwards" });
+        bot.animate([{ transform: "rotateX(90deg)" }, { transform: "rotateX(0)" }], { duration: 250, delay: 250, easing: "ease-out", fill: "both" });
+      });
+    }
+    function zenAnalog(d) {
+      const hand = (a, len, w, c) => `<line x1="100" y1="100" x2="100" y2="${100 - len}" stroke="${c}" stroke-width="${w}" stroke-linecap="round" transform="rotate(${a} 100 100)"/>`;
+      let k = "";
+      for (let n = 1; n <= 12; n++) k += `<text x="${100 + 76 * Math.sin(n * Math.PI / 6)}" y="${106 - 76 * Math.cos(n * Math.PI / 6)}" text-anchor="middle" font-size="17" font-weight="600" fill="#fff">${n}</text>`;
+      const y = d.getFullYear(), m = d.getMonth();
+      let c = [..."SMTWTFS"].map((x) => `<b style="color:#888">${x}</b>`).join("") + "<span></span>".repeat(new Date(y, m, 1).getDay());
+      for (let n = 1; n <= new Date(y, m + 1, 0).getDate(); n++) c += `<span style="border-radius:50%;${n === d.getDate() ? "background:#ff453a" : ""}">${n}</span>`;
+      return `<svg viewBox="0 0 200 200" style="width:62vmin;height:62vmin">${k}${hand(d.getHours() % 12 * 30 + d.getMinutes() / 2, 45, 7, "#fff")}${hand(d.getMinutes() * 6, 68, 5, "#fff")}${hand(d.getSeconds() * 6, 80, 1.5, "#ff9f0a")}</svg><div style="display:grid;grid-template-columns:repeat(7,8vmin);text-align:center;font-size:4vmin;line-height:8vmin">${c}</div>`;
+    }
+    function zenTick() {
+      let o = document.getElementById("zfs");
+      if (state.view !== "app" || state.tab !== "focus" || !state.zen) { if (o) o.remove(); return; }
+      if (!o) {
+        o = document.createElement("div"); o.id = "zfs"; zfs.until = 0;
+        o.innerHTML = `<div style="display:flex;gap:3vmin;align-items:center"></div><div style="color:#8e8e93;font-size:15px"></div><div style="position:absolute;bottom:5vmin;display:flex;gap:12px;transition:opacity .3s"></div>`;
+        o.onclick = (e) => {
+          const a = e.target.dataset.z, t = Date.now();
+          if (a === "exit" || (!a && t - zfs.tap < 350)) { state.zen = false; o.remove(); render(); return; }
+          if (a) { zfs[a] = !zfs[a]; try { localStorage.setItem("zoned_analog", zfs.analog ? "1" : "0"); } catch {} }
+          zfs.tap = a ? 0 : t; zfs.until = t + 3000; zenTick();
+        };
+        document.body.appendChild(o);
       }
-      function zenAnalog(d) {
-        const hand = (a, len, w, c) => `<line x1="100" y1="100" x2="100" y2="${100 - len}" stroke="${c}" stroke-width="${w}" stroke-linecap="round" transform="rotate(${a} 100 100)"/>`;
-        let k = "";
-        for (let n = 1; n <= 12; n++) k += `<text x="${100 + 76 * Math.sin(n * Math.PI / 6)}" y="${106 - 76 * Math.cos(n * Math.PI / 6)}" text-anchor="middle" font-size="17" font-weight="600" fill="#fff">${n}</text>`;
-        const y = d.getFullYear(), m = d.getMonth();
-        let c = [..."SMTWTFS"].map((x) => `<b style="color:#888">${x}</b>`).join("") + "<span></span>".repeat(new Date(y, m, 1).getDay());
-        for (let n = 1; n <= new Date(y, m + 1, 0).getDate(); n++) c += `<span style="border-radius:50%;${n === d.getDate() ? "background:#ff453a" : ""}">${n}</span>`;
-        return `<svg viewBox="0 0 200 200" style="width:62vmin;height:62vmin">${k}${hand(d.getHours() % 12 * 30 + d.getMinutes() / 2, 45, 7, "#fff")}${hand(d.getMinutes() * 6, 68, 5, "#fff")}${hand(d.getSeconds() * 6, 80, 1.5, "#ff9f0a")}<circle cx="100" cy="100" r="4" fill="#ff9f0a"/></svg>
-          <div><div style="color:#ff453a;font-weight:700;font-size:5vmin;text-transform:uppercase">${d.toLocaleString("en", { month: "long" })}</div><div style="display:grid;grid-template-columns:repeat(7,8vmin);text-align:center;font-size:4vmin;line-height:8vmin">${c}</div></div>`;
+      const tall = innerHeight > innerWidth;
+      o.style.cssText = `position:fixed;z-index:999;background:#000;color:#fff;left:50%;top:50%;width:${Math.max(innerWidth, innerHeight)}px;height:${Math.min(innerWidth, innerHeight)}px;transform:translate(-50%,-50%) rotate(${tall ? 90 : 0}deg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5vmin;touch-action:manipulation`;
+      const [box, label, bar] = o.children, d = new Date(), pad = (n) => String(n).padStart(2, "0");
+      const task = state.tasks.find((t) => t.id === state.activeTaskId);
+      const left = (document.getElementById("live-timer-readout")?.textContent || "00:00:00").trim().replace(/^00:/, "");
+      const now = `${d.getHours() % 12 || 12}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+      if (zfs.analog) { box.innerHTML = zenAnalog(d); box.style.gap = "8vmin"; }
+      else { if (box.querySelector("svg")) box.innerHTML = ""; box.style.gap = "3vmin"; zenFlip(box, (zfs.real ? now : left).split(":")); }
+      label.textContent = `${task ? task.name : "Focus"} · ${zfs.real || zfs.analog ? left + " left" : now.slice(0, -3) + (d.getHours() < 12 ? " AM" : " PM")}`;
+      const key = `${zfs.real}${zfs.analog}`;
+      if (bar.dataset.k !== key) {
+        bar.dataset.k = key;
+        const btn = (z, t) => `<button type="button" data-z="${z}" style="padding:10px 18px;border-radius:99px;background:#2c2c2e;color:#ddd;font-size:13px">${t}</button>`;
+        bar.innerHTML = (zfs.analog ? "" : btn("real", zfs.real ? "Task timer" : "Clock")) + btn("analog", zfs.analog ? "Flip" : "Analog") + btn("exit", "Exit");
       }
-      function zenTick() {
-        const app = state.view === "app" && state.tab === "focus";
-        let o = document.getElementById("zfs"), p = document.getElementById("zfs-go");
-        if (app && state.running && !state.zen) {
-          if (!p) {
-            p = document.createElement("button"); p.id = "zfs-go"; p.textContent = "Full screen Zen";
-            p.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);bottom:84px;z-index:60;padding:10px 20px;border-radius:99px;background:#000;color:#fff;font-size:14px;font-weight:600";
-            p.onclick = () => { state.zen = true; render(); };
-            document.body.appendChild(p);
-          }
-        } else if (p) p.remove();
-        if (!app || !state.zen) { if (o) o.remove(); return; }
-        if (!o) {
-          o = document.createElement("div"); o.id = "zfs"; zfs.html = "";
-          o.onclick = (e) => {
-            const a = e.target.dataset.z;
-            if (a === "exit") { state.zen = false; o.remove(); render(); return; }
-            if (a) { zfs[a] = !zfs[a]; zfs.html = ""; zenTick(); }
-          };
-          document.body.appendChild(o);
-        }
-        const tall = innerHeight > innerWidth, w = Math.max(innerWidth, innerHeight), h = Math.min(innerWidth, innerHeight);
-        o.style.cssText = `position:fixed;z-index:999;background:#000;color:#fff;left:50%;top:50%;width:${w}px;height:${h}px;transform:translate(-50%,-50%) rotate(${tall ? 90 : 0}deg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4vmin`;
-        const d = new Date(), task = state.tasks.find((t) => t.id === state.activeTaskId);
-        const left = (document.getElementById("live-timer-readout")?.textContent || "00:00:00").trim().replace(/^00:/, "");
-        const now = `${d.getHours() % 12 || 12}:${String(d.getMinutes()).padStart(2, "0")}`;
-        const small = `${String(task ? task.name : "Focus").replace(/</g, "&lt;")} · ${zfs.real ? left + " left" : now + (d.getHours() < 12 ? " AM" : " PM")}`;
-        const btn = (z, t) => `<button type="button" data-z="${z}" style="padding:2vmin 4vmin;border-radius:99px;background:#1c1c1e;color:#aaa;font-size:13px">${t}</button>`;
-        const html = `<div style="display:flex;gap:6vmin;align-items:center">${zfs.analog ? zenAnalog(d) : zenFlip(zfs.real ? now : left)}</div><div style="color:#8e8e93;font-size:15px">${small}</div><div style="display:flex;gap:12px">${zfs.analog ? "" : btn("real", zfs.real ? "Show task timer" : "Show clock")}${btn("analog", zfs.analog ? "Flip style" : "Analog + calendar")}${btn("exit", "Exit")}</div>`;
-        if (html !== zfs.html) { o.innerHTML = html; zfs.html = html; }
-      }
-      setInterval(zenTick, 250);
+      const on = Date.now() < zfs.until;
+      bar.style.opacity = on ? 1 : 0; bar.style.pointerEvents = on ? "auto" : "none";
+    }
+    setInterval(zenTick, 250);
+    matchMedia("(orientation: landscape)").addEventListener("change", (e) => {
+      if (state.view === "app" && state.tab === "focus") { state.zen = e.matches; render(); }
+    });
 
     function render() {
       syncActiveTaskState(state.selectedDateKey);
@@ -4859,7 +4877,7 @@
       const completeStreakBtn = document.getElementById("btn-complete-streak");
       if (completeStreakBtn) completeStreakBtn.onclick = () => {
         if (state.streakCompletedToday) fireStreakCelebration(state.streakDays);
-        else logFocusMinutes(Math.max(15, state.dailyGoal - state.todayMinutes), true);
+        else { const sec = Math.min(60, Math.max(1, state.dailyGoal - state.todayMinutes)) * 60; state.timerTargetSec = sec; state.timerRemainingSec = sec; state.timerSessionSec = 0; state.tab = "focus"; render(); }
       };
 
       document.querySelectorAll(".goal-btn").forEach((btn) => {
@@ -5120,6 +5138,182 @@
     // Boot: hydrate saved state, render immediately, show Welcome Intro on first launch only
     hydrateNativeState();
     state.platform = "android";
+    // Real focus log: only time actually spent on the timer counts
+    const sampleIds = [101, 102, 103, 104, 105, 106];
+    let focusLog = [];
+    try { focusLog = JSON.parse(localStorage.getItem("zoned_log") || "[]"); } catch {}
+    try {
+      if (!localStorage.getItem("zoned_clean")) {
+        state.tasks = state.tasks.filter((t) => t.name !== "LeetCode Speed Sprint" && !(t.notes || []).some((n) => sampleIds.includes(n.id)));
+        state.bestStreak = 0; localStorage.setItem("zoned_clean", "1");
+      }
+    } catch {}
+    const dayKey = (d) => `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+    function dayMins(d) { const k = dayKey(d); return Math.floor(focusLog.filter((e) => e.d === k).reduce((a, e) => a + e.s, 0) / 60); }
+    function syncStreak() {
+      const d = new Date();
+      state.todayMinutes = dayMins(d);
+      state.streakCompletedToday = state.todayMinutes >= state.dailyGoal;
+      if (!state.streakCompletedToday) d.setDate(d.getDate() - 1);
+      let n = 0;
+      while (dayMins(d) >= state.dailyGoal) { n++; d.setDate(d.getDate() - 1); }
+      state.streakDays = n; state.bestStreak = Math.max(state.bestStreak, n);
+    }
+    getInsightsMetrics = function () {
+      const range = state.insightsRange, days = range === "all" ? 36500 : range === "30d" ? 30 : 7;
+      const from = new Date(); from.setHours(0, 0, 0, 0); from.setDate(from.getDate() - days + 1);
+      const rows = focusLog.filter((e) => e.at >= from.getTime());
+      const mins = (list) => Math.round(list.reduce((a, e) => a + e.s, 0) / 60);
+      const categories = CATEGORY_LIST.map((id) => ({ id, mins: mins(rows.filter((e) => e.c === id)), noteCount: 0 }));
+      const totalMins = categories.reduce((a, c) => a + c.mins, 0);
+      categories.forEach((c) => (c.pct = totalMins ? Math.round((c.mins / totalMins) * 100) : 0));
+      categories.sort((a, b) => b.mins - a.mins);
+      const tasks = [...new Set(rows.map((e) => e.t))].map((id) => {
+        const r = rows.filter((e) => e.t === id);
+        return { id, name: r[r.length - 1].n, categoryId: r[0].c, totalMins: mins(r), notes: [] };
+      }).sort((a, b) => b.totalMins - a.totalMins);
+      const week = [6, 5, 4, 3, 2, 1, 0].map((ago) => { const d = new Date(); d.setDate(d.getDate() - ago); return d; });
+      const vals = week.map(dayMins), max = Math.max(1, ...vals);
+      Object.values(INSIGHTS_DATA).forEach((x) => { x.bars = vals.map((v) => Math.round((v / max) * 100)); x.labels = week.map((d) => "SMTWTFS"[d.getDay()]); });
+      return { totalMins, categories, tasks, totalNotes: 0 };
+    };
+    let lastSec = state.timerSessionSec || 0;
+    setInterval(() => {
+      const cur = state.timerSessionSec || 0, add = cur - lastSec;
+      lastSec = cur;
+      if (add <= 0) return;
+      const t = state.tasks.find((x) => x.id === state.activeTaskId), now = new Date();
+      const e = { d: dayKey(now), t: t ? t.id : 0, n: t ? t.name : "Focus", c: t ? t.categoryId : "other" };
+      const row = focusLog.find((x) => x.d === e.d && x.t === e.t);
+      if (row) { row.s += add; row.n = e.n; } else focusLog.push({ ...e, s: add, at: now.getTime() });
+      try { localStorage.setItem("zoned_log", JSON.stringify(focusLog)); } catch {}
+      syncStreak();
+    }, 1000);
+    syncStreak();
+
+    // Gestures, swipe delete, edit, copy to days
+    const css = document.createElement("style");
+    css.textContent = `[data-delete-task],.delete-task-btn,[data-ctype],.cdur-btn{display:none!important}
+      div:has(>[data-ctype]){display:none!important}
+      div:has(>.cdur-btn){display:block!important;background:none!important}
+      div:has(>.cdur-btn)::after{content:"Set your focus time in the Focus tab using the dial.";font-size:13px;color:var(--z-ink-3)}
+      :has(>.app-tab-btn){margin:0 12px 10px!important;border-radius:28px!important;background:color-mix(in srgb,var(--z-elev) 55%,transparent)!important;backdrop-filter:blur(22px) saturate(180%);border:1px solid rgba(255,255,255,.45)!important;box-shadow:0 8px 28px rgba(0,0,0,.12)}
+      .app-tab-btn{border-radius:22px;transition:background .3s,transform .3s}
+      body[data-t=focus] [data-tab=focus],body[data-t=schedule] [data-tab=schedule],body[data-t=streaks] [data-tab=streaks],body[data-t=insights] [data-tab=insights]{background:rgba(120,120,128,.16);box-shadow:inset 0 1px 0 rgba(255,255,255,.6)}`;
+    document.head.appendChild(css);
+    setInterval(() => (document.body.dataset.t = state.tab), 150);
+    function ask(title, choices) {
+      const o = document.createElement("div");
+      o.id = "ask";
+      o.style.cssText = "position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;padding:32px";
+      o.innerHTML = `<div style="background:#fff;color:#111;border-radius:18px;width:100%;max-width:300px;text-align:center;overflow:hidden"><p style="padding:18px;font-weight:600"></p></div>`;
+      o.querySelector("p").textContent = title;
+      [...choices, ["Cancel"]].forEach(([text, run, red]) => {
+        const b = document.createElement("button");
+        b.textContent = text;
+        b.style.cssText = `display:block;width:100%;padding:13px;border-top:1px solid #ddd;color:${red ? "#ff3b30" : "#0071e3"}`;
+        b.onclick = () => { o.remove(); if (run) run(); };
+        o.firstChild.appendChild(b);
+      });
+      document.body.appendChild(o);
+    }
+    function removeTasks(match) { state.tasks = state.tasks.filter((t) => !match(t)); nativeHaptic("tap"); render(); }
+    function confirmDelete(id) {
+      const t = state.tasks.find((x) => String(x.id) === String(id));
+      if (!t) return;
+      const copies = t.group ? state.tasks.filter((x) => x.group === t.group).length : 1;
+      if (copies < 2) return ask(`Delete “${t.name}”?`, [["Delete", () => removeTasks((x) => x === t), true]]);
+      ask(`“${t.name}” has been copied`, [
+        ["Delete this day only", () => removeTasks((x) => x === t), true],
+        ["Delete all copies", () => ask(`Delete all ${copies} copies?`, [["Delete all", () => removeTasks((x) => x.group === t.group), true]]), true],
+      ]);
+    }
+    function copyTask(id, days) {
+      const t = state.tasks.find((x) => String(x.id) === String(id));
+      if (!t) return;
+      t.group = t.group || `g${Date.now()}`;
+      const [y, m, d] = t.dateKey.split("-").map(Number), padded = t.dateKey.length === 10;
+      for (let n = 1; n <= days; n++) {
+        const x = new Date(y, m - 1, d + n), p = (v) => (padded ? String(v).padStart(2, "0") : v);
+        const key = `${x.getFullYear()}-${p(x.getMonth() + 1)}-${p(x.getDate())}`;
+        if (!state.tasks.some((o) => o.group === t.group && o.dateKey === key)) state.tasks.push({ ...t, id: `${t.id}-${n}`, dateKey: key, done: false, completed: false, notes: [] });
+      }
+      render();
+    }
+    setInterval(() => {
+      let b = document.getElementById("copy-days");
+      if (!(state.composerOpen && state.editingTaskId)) return b && b.remove();
+      if (b) return;
+      b = document.createElement("button");
+      b.id = "copy-days"; b.textContent = "Copy to next days";
+      b.style.cssText = "position:fixed;top:40px;left:50%;transform:translateX(-50%);z-index:900;padding:10px 18px;border-radius:99px;background:#fff;color:#0071e3;font-weight:600;box-shadow:0 4px 16px rgba(0,0,0,.2)";
+      b.onclick = () => {
+        const id = state.editingTaskId, pro = Boolean(state.isPremium);
+        ask("Copy this task daily for", (pro ? [14, 30, 90] : [14]).map((n) => [`Next ${n} days`, () => copyTask(id, n)]));
+      };
+      document.body.appendChild(b);
+    }, 200);
+    document.addEventListener("click", (e) => {
+      const play = state.tab === "schedule" && e.target.closest("[data-start-task]");
+      if (!play) return;
+      e.stopPropagation();
+      openTaskEditor(state.tasks.find((t) => String(t.id) === play.dataset.startTask)?.id);
+    }, true);
+    setInterval(() => {
+      if (state.tab !== "schedule") return;
+      document.querySelectorAll("[data-start-task]:not([data-edit])").forEach((b) => {
+        b.dataset.edit = "1"; b.setAttribute("aria-label", "Edit task"); b.textContent = "✎";
+      });
+    }, 150);
+    let g = null;
+    document.addEventListener("touchstart", (e) => {
+      const p = e.touches[0], el = e.target, sheet = el.closest('[id$="sheet-mount"]');
+      let scroller = el;
+      while (scroller && scroller !== sheet && !scroller.scrollTop) scroller = scroller.parentElement;
+      g = { x: p.clientX, y: p.clientY, sheet, atTop: scroller === sheet, task: el.closest("[data-drag-task]"), block: el.closest("#zfs,#ask,svg,input,textarea,.overflow-x-auto,[id*=calendar],[data-date]"), step: 0 };
+      if (g.task) nativeHaptic("tap");
+    }, { capture: true, passive: true });
+    document.addEventListener("touchmove", (e) => {
+      if (!g || !g.task) return;
+      const step = Math.round((e.touches[0].clientY - g.y) / 24);
+      if (step !== g.step) { g.step = step; nativeHaptic("tap"); }
+    }, { capture: true, passive: true });
+    document.addEventListener("touchend", (e) => {
+      if (!g) return;
+      const dx = e.changedTouches[0].clientX - g.x, dy = e.changedTouches[0].clientY - g.y, at = g;
+      g = null;
+      if (at.sheet) {
+        if (dy > 90 && Math.abs(dx) < 70 && at.atTop && !at.block) {
+          const close = () => at.sheet.querySelector('[id$="backdrop"]')?.click();
+          const typed = state.composerOpen && !state.editingTaskId && at.sheet.querySelector("input")?.value;
+          typed ? ask("Discard this task?", [["Discard", close, true]]) : close();
+        }
+        return;
+      }
+      if (Math.abs(dx) < 60 || Math.abs(dy) > 45) return;
+      if (at.task) { if (dx < 0) confirmDelete(at.task.dataset.dragTask); return; }
+      if (at.block || state.zen || state.onboardingOpen || state.view !== "app") return;
+      const tabs = ["focus", "schedule", "streaks", "insights"], next = tabs[tabs.indexOf(state.tab) + (dx < 0 ? 1 : -1)];
+      if (!next) return;
+      state.tab = next; render(); nativeHaptic("tap");
+      document.querySelector(".app-tab-btn")?.parentElement.previousElementSibling?.animate([{ transform: `translateX(${dx < 0 ? 40 : -40}px)`, opacity: 0.4 }, { transform: "none", opacity: 1 }], { duration: 240, easing: "ease-out" });
+    }, { capture: true, passive: true });
+
+    document.addEventListener("click", (e) => {
+      if (!e.target.closest("#btn-delete-editing-task")) return;
+      e.stopPropagation();
+      const id = state.editingTaskId;
+      state.composerOpen = false; state.editingTaskId = null; render(); renderComposerSheet();
+      confirmDelete(id);
+    }, true);
+    const introTimer = setInterval(() => {
+      if (state.onboardingOpen || state.view !== "app" || document.getElementById("ask")) return;
+      clearInterval(introTimer);
+      try { if (localStorage.getItem("zoned_tabs")) return; localStorage.setItem("zoned_tabs", "1"); } catch {}
+      ask("Focus: run your timer. Schedule: plan your day. Streaks: keep your run. Insights: see your time. Swipe to move between them.", []);
+      document.querySelector("#ask button").textContent = "Got it";
+    }, 1500);
+
     render();
     if (!state.onboardingSeen) {
       setTimeout(() => {
