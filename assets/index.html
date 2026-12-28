@@ -5489,7 +5489,7 @@
       });
     }, { capture: true, passive: true });
 
-    // Zoned build: swipe-alarm-1228
+    // Zoned build: native-alarms-1228
     const look = document.createElement("style");
     look.textContent = `body[data-layout=full] #composer-backdrop>*{height:100%!important;max-height:100%!important;border-radius:0!important}
       body[data-layout=card] #composer-backdrop{justify-content:center!important;align-items:center!important;padding:14px}
@@ -5539,8 +5539,34 @@
       const play = () => { if (!box?.isConnected || Date.now() > end) return; playChime(); nativeHaptic("strong"); setTimeout(play, 2000); };
       play();
     }
+    // Native alarms (app closed). The full list is sent; the APK replaces the old one.
+    let sent = "", askedExact = false;
+    const nativeReady = () => !!window.ZonedNative?.scheduleAlarms && window.ZonedNative.canScheduleExactAlarms();
+    function syncAlarms() {
+      const n = window.ZonedNative;
+      if (!n?.scheduleAlarms) return;
+      const now = Date.now(), list = [];
+      for (const t of state.taskReminders ? state.tasks : []) {
+        if (!t.remind || t.done || t.completed || t.type !== "time" || !t.dateKey) continue;
+        const start = dateOf(t.dateKey).getTime() + t.startMin * 60000, color = getCat(t.categoryId).color;
+        if (t.remindMin && start - t.remindMin * 60000 > now) list.push({ id: t.id + "-early", at: start - t.remindMin * 60000, title: "Coming up", text: t.name + " in " + t.remindMin + " min", color });
+        if (start > now) list.push({ id: t.id + "-start", at: start, title: "Time to start", text: t.name, color });
+      }
+      try {
+        const json = JSON.stringify(list), exact = n.canScheduleExactAlarms();
+        if (json + exact !== sent) { n.scheduleAlarms(json); sent = json + exact; }
+        if (!list.length || state.composerOpen || $("#ask")) return;
+        if (state.bgPermission === "prompt" && !asked) { asked = true; n.requestNotificationPermission(); }
+        else if (!exact && !askedExact) {
+          askedExact = true;
+          ask("To ring reminders when Zoned is closed, allow Alarms & reminders.", [["Allow", () => n.requestExactAlarmPermission()]]);
+        }
+      } catch {}
+    }
+    setInterval(syncAlarms, 2000);
+
     setInterval(() => {
-      if (!state.taskReminders) return;
+      if (!state.taskReminders || nativeReady()) return;
       const now = Date.now();
       for (const t of state.tasks) {
         if (!t.remind || t.done || t.completed || t.type !== "time" || !t.dateKey) continue;
