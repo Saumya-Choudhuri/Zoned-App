@@ -3807,13 +3807,11 @@
         mount.innerHTML = "";
         return;
       }
-      syncActiveTaskState(state.selectedDateKey);
+      syncActiveTaskState(TODAY_KEY);
       const esc = (s) => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;");
-      const scope = state.taskPickerScope === "all" ? "all" : "day";
-      const dayLabel = state.selectedDateKey === TODAY_KEY ? "Today" : formatShortDate(state.selectedDateKey);
-      const dayTasks = state.tasks.filter((tk) => tk.dateKey === state.selectedDateKey);
-      const visibleTasks = scope === "all" ? state.tasks : dayTasks;
-
+      const scope = "day";
+      const dayLabel = "Today";
+      const visibleTasks = state.tasks.filter((tk) => tk.dateKey === TODAY_KEY && !tk.done && !tk.completed);
       mount.classList.remove("hidden");
       mount.innerHTML = `
         <div id="tp-backdrop" class="absolute inset-0 bg-black/42 backdrop-enter flex items-end justify-center p-2.5" style="backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);">
@@ -3822,10 +3820,6 @@
             <div class="flex items-center justify-between">
               <span class="text-[15px] font-semibold">Switch Focus Task</span>
               <button type="button" id="tp-close" class="text-[13px] font-medium cursor-pointer" style="color: var(--z-blue);">Done</button>
-            </div>
-            <div class="grid grid-cols-2 p-[3px] rounded-[10px]" style="background: var(--z-fill);">
-              <button type="button" data-tp-scope="day" class="tp-scope-btn py-1 rounded-[7px] text-[12px] font-semibold cursor-pointer transition-all" style="${scope === "day" ? "background:var(--z-elev);box-shadow:var(--z-seg-shadow);color:var(--z-ink);" : "color:var(--z-ink-2);"}">${esc(dayLabel)} (${dayTasks.length})</button>
-              <button type="button" data-tp-scope="all" class="tp-scope-btn py-1 rounded-[7px] text-[12px] font-semibold cursor-pointer transition-all" style="${scope === "all" ? "background:var(--z-elev);box-shadow:var(--z-seg-shadow);color:var(--z-ink);" : "color:var(--z-ink-2);"}">All Days (${state.tasks.length})</button>
             </div>
             <div class="z-scroll space-y-1.5">
               ${visibleTasks.length === 0 ? `
@@ -5133,14 +5127,13 @@
         if (state.timerSessionSec >= state.timerTargetSec) {
           state.running = false;
           _lastNotifKey = "";
-          playChime("streak");
+          zonedAlarm("Time\u2019s up", (getActiveTask()?.name || "Focus") + " \u00b7 your focus time is over");
           nativeHaptic("success");
-          showPhoneToast("Focus Timer complete! Log a note");
           if (window.ZonedNative) {
             try {
               const tk = getActiveTask();
               window.ZonedNative.stopLiveTimer();
-              window.ZonedNative.triggerAlert("Focus Timer Complete", (tk?.name || "Focus") + " · Tap to log a note", getProfileAccent());
+              if (document.hidden) window.ZonedNative.triggerAlert("Focus Timer Complete", (tk?.name || "Focus") + " · Tap to log a note", getProfileAccent());
             } catch {}
           }
           renderLiveTimerNotif();
@@ -5514,7 +5507,56 @@
       });
     }, { capture: true, passive: true });
 
-    // Zoned build: card-default-1229
+    // Zoned build: focus-alarm-1230
+    // Full-screen alarm: repeats the selected tone until stopped (1 minute at most)
+    const glowCss = document.createElement("style");
+    glowCss.textContent = `@keyframes zglow{0%,100%{box-shadow:0 0 18px 4px var(--z-blue),inset 0 0 14px var(--z-blue)}50%{box-shadow:0 0 60px 22px var(--z-blue),inset 0 0 36px var(--z-blue)}}`;
+    document.head.appendChild(glowCss);
+    var zonedAlarm = function (title, text) {
+      $("#zalarm")?.remove();
+      const o = document.createElement("div"); o.id = "zalarm";
+      const themed = $("[data-app-theme]");
+      ["data-app-theme", "data-app-profile"].forEach((k) => themed?.hasAttribute(k) && o.setAttribute(k, themed.getAttribute(k)));
+      o.style.cssText = "position:fixed;inset:0;z-index:1100;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px;padding:24px;text-align:center;background:rgba(0,0,0,.9);color:#fff";
+      o.innerHTML = '<div style="width:230px;height:230px;border-radius:50%;border:6px solid var(--z-blue);display:flex;align-items:center;justify-content:center;font-size:44px;font-weight:700;animation:zglow 1.4s ease-in-out infinite">00:00</div><div><b style="font-size:24px"></b><p style="margin-top:8px;opacity:.75"></p></div><button type="button" style="padding:14px 44px;border-radius:99px;background:var(--z-blue);color:#fff;font-size:16px;font-weight:600">Stop alarm</button>';
+      o.querySelector("b").textContent = title; o.querySelector("p").textContent = text;
+      if (title === "Coming up") o.querySelector("div").textContent = "\u23f0";
+      o.querySelector("button").onclick = () => o.remove();
+      document.body.appendChild(o);
+      const end = Date.now() + 60000;
+      const play = () => { if (!o.isConnected || Date.now() > end) return; playChime(); nativeHaptic("strong"); setTimeout(play, 1600); };
+      play();
+    };
+
+    // 2. Starting a task outside its calendar slot: warn, then move it to now
+    let shiftOk = false;
+    document.addEventListener("click", (e) => {
+      const btn = e.target.closest("#btn-timer-toggle");
+      if (!btn || shiftOk || state.running || state.timerSessionSec > 0) return;
+      const t = state.tasks.find((x) => x.id === state.activeTaskId);
+      if (!t || t.type !== "time") return;
+      const d = new Date(), now = d.getHours() * 60 + d.getMinutes();
+      if (t.dateKey === TODAY_KEY && now >= t.startMin && now < t.startMin + t.durationMin) return;
+      e.stopPropagation();
+      const when = (t.dateKey === TODAY_KEY ? "today" : "on " + formatShortDate(t.dateKey)) + " at " + formatTaskRange(t);
+      ask(`"${t.name}" is scheduled ${when}. It will be moved to the current time (${formatMinToTime(now)}) in your calendar.`, [["Move and start", () => {
+        t.dateKey = TODAY_KEY; t.startMin = now; state.selectedDateKey = TODAY_KEY;
+        rang.push([t.id, t.dateKey, t.startMin, t.remindMin, "start"].join("|")); store("zoned_rang", JSON.stringify(rang));
+        persistNativeState();
+        shiftOk = true; $("#btn-timer-toggle")?.click(); shiftOk = false;
+      }]]);
+    }, true);
+
+    // 4. Dial unwinds smoothly while the timer runs
+    (function unwind() {
+      requestAnimationFrame(unwind);
+      if (!state.running || state.ringDragging || state.tab !== "focus" || state.focusMode !== "timer") return;
+      const frac = Math.min(1, (Date.now() - _lastTickMs) / 1000);
+      const ratio = Math.max(0, state.timerTargetSec - state.timerSessionSec - frac) / getTimerDialMaxSec();
+      const g = getRingCoords(ratio), knob = $("#focus-knob-group"), arc = $("#focus-ring-arc");
+      if (knob) { knob.style.transition = "none"; knob.setAttribute("transform", `rotate(${(ratio * 360).toFixed(3)} 128 128)`); }
+      if (arc) { arc.style.transition = "none"; arc.setAttribute("stroke-dashoffset", g.offset.toFixed(2)); }
+    })();
     const look = document.createElement("style");
     look.textContent = `#composer-backdrop{justify-content:center!important;align-items:center!important;padding:14px}
       #composer-backdrop>*{border-radius:28px!important;max-height:88%!important}`;
@@ -5541,12 +5583,8 @@
     let rang = [];
     try { rang = JSON.parse(store("zoned_rang") || "[]"); } catch {}
     function ring(title, text) {
-      try { window.ZonedNative?.triggerAlert(title, text, getProfileAccent()); } catch {}
-      $("#ask")?.remove();
-      ask(title + ": " + text, [["Stop alarm", () => {}]]);
-      const box = $("#ask"), end = Date.now() + 60000;
-      const play = () => { if (!box?.isConnected || Date.now() > end) return; playChime(); nativeHaptic("strong"); setTimeout(play, 2000); };
-      play();
+      if (!nativeReady()) { try { window.ZonedNative?.triggerAlert(title, text, getProfileAccent()); } catch {} }
+      zonedAlarm(title, text);
     }
     // Native alarms (app closed). The full list is sent; the APK replaces the old one.
     let sent = "", askedExact = false;
@@ -5575,7 +5613,7 @@
     setInterval(syncAlarms, 2000);
 
     setInterval(() => {
-      if (!state.taskReminders || nativeReady()) return;
+      if (!state.taskReminders || (document.hidden && nativeReady())) return;
       const now = Date.now();
       for (const t of state.tasks) {
         if (!t.remind || t.done || t.completed || t.type !== "time" || !t.dateKey) continue;
