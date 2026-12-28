@@ -17,32 +17,32 @@
 
     /* Zoned App Theme Tokens — strictly scoped inside the phone screen */
     [data-app-theme="light"] {
-      --z-bg: #f2f2f7;
+      --z-bg: #f5f5f7;
       --z-elev: #ffffff;
       --z-elev-2: #fbfbfd;
-      --z-fill: rgba(118, 118, 128, 0.11);
-      --z-fill-strong: rgba(118, 118, 128, 0.18);
-      --z-glass: rgba(249, 249, 251, 0.88);
+      --z-fill: rgba(118, 118, 128, 0.09);
+      --z-fill-strong: rgba(118, 118, 128, 0.16);
+      --z-glass: rgba(245, 245, 247, 0.88);
       --z-card-glass: rgba(255, 255, 255, 0.94);
       --z-ink: #1d1d1f;
-      --z-ink-2: #5e5e63;
-      --z-ink-3: #76767b;
+      --z-ink-2: #6e6e73;
+      --z-ink-3: #86868b;
       --z-line: rgba(0, 0, 0, 0.06);
-      --z-line-strong: rgba(0, 0, 0, 0.12);
+      --z-line-strong: rgba(0, 0, 0, 0.10);
       --z-blue: #0071e3;
       --z-blue-deep: #0058b0;
-      --z-blue-soft: rgba(0, 113, 227, 0.11);
-      --z-blue-glow: rgba(0, 113, 227, 0.22);
+      --z-blue-soft: rgba(0, 113, 227, 0.10);
+      --z-blue-glow: rgba(0, 113, 227, 0.18);
       --z-lock-accent: #64d2ff;
       --z-green: #248a3d;
       --z-green-dot: #34c759;
       --z-amber: #ff9500;
       --z-amber-deep: #d95d00;
-      --z-amber-soft: rgba(255, 149, 0, 0.14);
-      --z-seg-shadow: 0 2px 7px rgba(0,0,0,0.09), 0 0 0 0.5px rgba(0,0,0,0.04);
+      --z-amber-soft: rgba(255, 149, 0, 0.12);
+      --z-seg-shadow: 0 1px 4px rgba(0,0,0,0.08), 0 0 0 0.5px rgba(0,0,0,0.03);
       --z-play-green: #01875f;
-      --z-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
-      --z-sheet-shadow: 0 24px 60px rgba(0, 0, 0, 0.24);
+      --z-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+      --z-sheet-shadow: 0 20px 50px rgba(0, 0, 0, 0.18);
     }
     [data-app-theme="dark"] {
       --z-bg: #000000;
@@ -1055,11 +1055,13 @@
       view: "app",              // app | lockscreen | appstore | playstore
       platform: "ios",          // ios | android
       theme: "light",           // light | dark
+      themePref: "light",       // light | dark | system (in-memory UI preference)
+      taskReminders: true,      // in-memory Settings toggle
       profile: "classic",       // classic | blossom | obsidian | sage
       themeSheetOpen: false,
       onboardingSeen: false,
       tab: "focus",             // focus | schedule | streaks | insights
-      focusMode: "clock",       // clock | timer
+      focusMode: "timer",       // clock | timer
       clockStyleIdx: 0,
       zen: false,
       running: false,
@@ -1911,115 +1913,75 @@
         const activeCat = getCat(activeTask?.categoryId);
         const timerRatio = getTimerDialRatio();
         const tRing = getRingCoords(timerRatio, focusRingR, 128, 128);
-        const activeNotes = activeTask?.notes || [];
-        const activeNotesCount = activeNotes.length;
         const escName = (s) => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;");
         const totM = Math.round(state.timerTargetSec / 60);
         const doneM = Math.floor(state.timerSessionSec / 60);
+        const inSession = state.running || state.timerSessionSec > 0;
 
         bodyHtml = `
-          <div id="focus-stage" class="flex-1 flex flex-col justify-between px-4 pt-3 pb-3 text-center view-enter relative">
-            <!-- Top Focus Controls -->
-            <div id="focus-top-controls" class="zen-chrome flex items-center justify-between gap-2 relative z-10">
-              <button type="button" id="btn-cycle-style" class="press-spring text-[12px] font-medium px-2.5 py-1.5 rounded-full cursor-pointer whitespace-nowrap" style="background: var(--z-fill); color: var(--z-ink-2);">${styleObj.label}</button>
-              <div class="inline-flex p-[3px] rounded-[10px]" style="background: var(--z-fill);">
-                <button type="button" data-fmode="clock" class="fmode-btn px-3 py-1 rounded-[7px] text-[12px] font-medium cursor-pointer transition-all" style="${state.focusMode === "clock" ? "background:var(--z-elev);box-shadow:var(--z-seg-shadow);color:var(--z-ink)" : "color:var(--z-ink-2)"}">Clock</button>
-                <button type="button" data-fmode="timer" class="fmode-btn px-3 py-1 rounded-[7px] text-[12px] font-medium cursor-pointer transition-all" style="${state.focusMode === "timer" ? "background:var(--z-elev);box-shadow:var(--z-seg-shadow);color:var(--z-ink)" : "color:var(--z-ink-2)"}">Timer</button>
-              </div>
-              <button type="button" id="btn-zen" class="press-spring text-[12px] font-medium px-2.5 py-1.5 rounded-full cursor-pointer whitespace-nowrap" style="background: var(--z-fill); color: var(--z-ink-2);">Zen</button>
+          <div id="focus-stage" class="flex-1 flex flex-col justify-between px-5 pt-4 pb-6 text-center view-enter relative">
+            <!-- Minimal Zen Icon Toggle -->
+            <div id="focus-top-controls" class="zen-chrome flex items-center justify-end relative z-10">
+              <button type="button" id="btn-zen" aria-label="Enter Zen mode" title="Zen mode" class="press-spring w-8 h-8 rounded-full inline-flex items-center justify-center cursor-pointer" style="background: var(--z-fill); color: var(--z-ink-2);">
+                <svg viewBox="0 0 18 18" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M6.5 2.5H3.5v3M11.5 2.5h3v3M6.5 15.5H3.5v-3M11.5 15.5h3v-3"/>
+                </svg>
+              </button>
             </div>
 
-            <!-- Centerpiece Precision Watch-Face Dial + Live Digits -->
-            <div class="my-auto flex flex-col items-center gap-4 py-1">
+            <!-- Centerpiece Task Name + Timer Dial + Primary Controls -->
+            <div class="my-auto flex flex-col items-center gap-6 py-2">
+              <button type="button" id="btn-pick-active-task" class="press-spring inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-[13px] font-semibold max-w-[240px] cursor-pointer" style="background:${activeTask ? "var(--z-elev)" : "var(--z-fill)"};color:${activeTask ? "var(--z-ink)" : "var(--z-ink-2)"};border:0.5px solid var(--z-line);box-shadow:var(--z-card-shadow);">
+                <span class="w-2 h-2 rounded-full shrink-0" style="background:${activeTask ? activeCat.color : "var(--z-ink-3)"};"></span>
+                <span class="truncate">${escName(activeTask?.name || "No active task")}</span>
+                <svg viewBox="0 0 12 12" class="w-3 h-3 shrink-0 opacity-60" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 4.5 6 7.5l3-3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </button>
+
               <div id="focus-hero-ring" class="relative flex items-center justify-center">
-                <svg id="focus-timer-svg" viewBox="0 0 256 256" class="w-[264px] h-[264px] relative z-10" fill="none" aria-label="Focus ring" style="touch-action:none;">
-                  <circle cx="128" cy="128" r="${focusRingR}" stroke="currentColor" stroke-opacity="0.09" stroke-width="${state.focusMode === "timer" ? 9 : 7}"/>
-                  ${state.focusMode === "timer" ? renderDialTicksSvg(128, 128) : ""}
+                <svg id="focus-timer-svg" viewBox="0 0 256 256" class="w-[268px] h-[268px] relative z-10" fill="none" aria-label="Focus ring" style="touch-action:none;">
+                  <circle cx="128" cy="128" r="${focusRingR}" stroke="currentColor" stroke-opacity="0.08" stroke-width="8"/>
+                  ${renderDialTicksSvg(128, 128)}
                   <circle id="focus-ring-arc" cx="128" cy="128" r="${focusRingR}"
-                    stroke="${state.focusMode === "timer" ? "var(--z-blue)" : (state.streakCompletedToday ? "var(--z-amber)" : "var(--z-blue)")}"
-                    stroke-width="${state.focusMode === "timer" ? 9 : 7}"
+                    stroke="var(--z-blue)"
+                    stroke-width="8"
                     stroke-linecap="round"
-                    stroke-dasharray="${(state.focusMode === "timer" ? tRing.circumference : focusRingC).toFixed(1)}"
-                    stroke-dashoffset="${(state.focusMode === "timer" ? tRing.offset : focusOffset).toFixed(1)}"
+                    stroke-dasharray="${tRing.circumference.toFixed(1)}"
+                    stroke-dashoffset="${tRing.offset.toFixed(1)}"
                     transform="rotate(-90 128 128)"
                     class="ring-arc"/>
-                  ${state.focusMode === "timer" ? `
-                    <circle id="focus-ring-hit" cx="128" cy="128" r="${focusRingR}" stroke="transparent" stroke-width="52" class="ring-scrub-hit"/>
-                    <g id="focus-knob-group" transform="rotate(${(timerRatio * 360).toFixed(2)} 128 128)" class="ring-knob-group">
-                      <circle cx="128" cy="${128 - focusRingR}" r="26" fill="transparent" class="ring-scrub-hit"/>
-                      <circle cx="128" cy="${128 - focusRingR}" r="14" fill="var(--z-blue)" fill-opacity="0.16" class="pointer-events-none"/>
-                      <circle id="focus-ring-knob" cx="128" cy="${128 - focusRingR}" r="9.5" fill="var(--z-elev)" stroke="var(--z-blue)" stroke-width="3.2" class="ring-knob-visual pointer-events-none"/>
-                      <circle cx="128" cy="${128 - focusRingR}" r="2.5" fill="var(--z-blue)" class="pointer-events-none"/>
-                    </g>
-                  ` : ""}
+                  <circle id="focus-ring-hit" cx="128" cy="128" r="${focusRingR}" stroke="transparent" stroke-width="52" class="ring-scrub-hit"/>
+                  <g id="focus-knob-group" transform="rotate(${(timerRatio * 360).toFixed(2)} 128 128)" class="ring-knob-group">
+                    <circle cx="128" cy="${128 - focusRingR}" r="26" fill="transparent" class="ring-scrub-hit"/>
+                    <circle cx="128" cy="${128 - focusRingR}" r="13" fill="var(--z-blue)" fill-opacity="0.14" class="pointer-events-none"/>
+                    <circle id="focus-ring-knob" cx="128" cy="${128 - focusRingR}" r="9" fill="var(--z-elev)" stroke="var(--z-blue)" stroke-width="3" class="ring-knob-visual pointer-events-none"/>
+                    <circle cx="128" cy="${128 - focusRingR}" r="2.2" fill="var(--z-blue)" class="pointer-events-none"/>
+                  </g>
                 </svg>
 
                 <div class="absolute inset-0 flex flex-col items-center justify-center px-10 space-y-1.5 pointer-events-none z-20">
-                  ${state.focusMode === "clock" ? `
-                    <div class="inline-flex items-center gap-1.5 text-[12px] font-medium" style="color: var(--z-green);">
-                      <span class="w-2 h-2 rounded-full dot-live" style="background: var(--z-green-dot);"></span>
-                      Awake
-                    </div>
-                    <div id="live-clock-readout" class="${styleObj.cls} tabular-nums whitespace-nowrap text-[42px] leading-none">
-                      <span>${t.hms}</span>
-                    </div>
-                    <p class="text-[12px] font-medium" style="color: var(--z-ink-2);">${t.period} · ${t.dateStr}</p>
-                  ` : `
-                    <button type="button" id="btn-pick-active-task" class="pointer-events-auto press-spring inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[12px] font-semibold max-w-[164px] cursor-pointer" style="background:${activeTask ? activeCat.soft : "var(--z-fill)"};color:${activeTask ? activeCat.color : "var(--z-ink-2)"};">
-                      <span class="w-2 h-2 rounded-full shrink-0" style="background:${activeTask ? activeCat.color : "var(--z-ink-3)"};"></span>
-                      <span class="truncate">${escName(activeTask?.name || "No active task")}</span>
-                      <svg viewBox="0 0 12 12" class="w-3 h-3 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 4.5 6 7.5l3-3" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                    </button>
-                    <div id="live-timer-readout" class="${styleObj.cls} tabular-nums whitespace-nowrap text-[34px] leading-none">${formatHMS(getActiveTimerSec())}</div>
-                    <p id="timer-sub-readout" class="text-[12px] font-medium tabular-nums" style="color: var(--z-ink-2);">${state.timerSessionSec > 0 ? `${doneM}m of ${totM}m` : `${totM} min · Rotate dial`}</p>
-                  `}
+                  <div id="live-timer-readout" class="clock-sf tabular-nums whitespace-nowrap text-[40px] font-semibold tracking-[-0.03em] leading-none" style="color: var(--z-ink);">${formatHMS(getActiveTimerSec())}</div>
+                  <p id="timer-sub-readout" class="text-[12px] font-medium tabular-nums" style="color: var(--z-ink-3);">${state.timerSessionSec > 0 ? `${doneM}m of ${totM}m` : `${totM} min`}</p>
                 </div>
               </div>
 
-              ${state.focusMode === "timer" && !state.zen ? `
-                <!-- iOS Clock-Style Controls Below the Dial -->
-                <div class="zen-chrome flex items-center justify-center gap-3 pt-0.5">
-                  <button type="button" id="btn-timer-reset" aria-label="Reset timer" title="Reset timer" class="press-spring w-11 h-11 rounded-full inline-flex items-center justify-center cursor-pointer shrink-0 ${state.timerSessionSec === 0 ? "opacity-45" : ""}" style="background: var(--z-fill); color: var(--z-ink); border: 0.5px solid var(--z-line);">
-                    <svg viewBox="0 0 16 16" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 8a5.5 5.5 0 1 0 1.6-3.9L2.5 5.7"/><path d="M2.5 2.5v3.2h3.2"/></svg>
-                  </button>
-                  <button type="button" id="btn-timer-toggle" class="press-spring min-w-[132px] h-11 px-6 rounded-full text-[15px] font-semibold cursor-pointer" style="background: ${state.running ? "var(--z-ink)" : "var(--z-blue)"}; color: ${state.running ? "var(--z-bg)" : "#ffffff"};">${state.running ? "Pause" : "Start"}</button>
-                  <button type="button" id="btn-open-note" class="press-spring h-11 px-4 rounded-full text-[13px] font-semibold cursor-pointer whitespace-nowrap" style="background: var(--z-blue-soft); color: var(--z-blue);">+ Note</button>
+              ${!state.zen ? `
+                <div class="zen-chrome flex items-center justify-center gap-3 pt-1">
+                  ${inSession ? `
+                    <button type="button" id="btn-timer-reset" aria-label="Reset timer" title="Reset timer" class="press-spring w-11 h-11 rounded-full inline-flex items-center justify-center cursor-pointer shrink-0" style="background: var(--z-elev); color: var(--z-ink); border: 0.5px solid var(--z-line); box-shadow: var(--z-card-shadow);">
+                      <svg viewBox="0 0 16 16" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 8a5.5 5.5 0 1 0 1.6-3.9L2.5 5.7"/><path d="M2.5 2.5v3.2h3.2"/></svg>
+                    </button>
+                  ` : ""}
+                  <button type="button" id="btn-timer-toggle" class="press-spring min-w-[144px] h-12 px-8 rounded-full text-[15px] font-semibold cursor-pointer" style="background: ${state.running ? "var(--z-ink)" : "var(--z-blue)"}; color: ${state.running ? "var(--z-bg)" : "#ffffff"}; box-shadow: var(--z-card-shadow);">${state.running ? "Pause" : "Start"}</button>
+                  ${inSession ? `
+                    <button type="button" id="btn-open-note" class="press-spring h-11 px-4 rounded-full text-[13px] font-semibold cursor-pointer whitespace-nowrap" style="background: var(--z-elev); color: var(--z-blue); border: 0.5px solid var(--z-line); box-shadow: var(--z-card-shadow);">+ Note</button>
+                  ` : ""}
                 </div>
               ` : ""}
             </div>
 
             ${state.zen ? `
               <button type="button" id="btn-zen-wake" class="mx-auto px-4 py-1.5 rounded-full text-[12px] font-medium cursor-pointer" style="background: var(--z-fill); color: var(--z-ink-2);">Tap to exit Zen</button>
-            ` : state.focusMode === "timer" ? `
-              <div class="zen-chrome space-y-2">
-                ${activeNotes.length > 0 ? `
-                  <div id="focus-notes-strip" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-                    ${activeNotes.slice().reverse().map((n) => {
-                      const nc = getCat(n.categoryId || activeTask?.categoryId);
-                      return `
-                        <button type="button" class="open-note-chip press-spring inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[12px] whitespace-nowrap shrink-0 cursor-pointer" style="background:${nc.soft};color:${nc.color};">
-                          <span class="w-1.5 h-1.5 rounded-full shrink-0" style="background:${nc.color};"></span>
-                          <span class="font-medium truncate max-w-[140px]">${escName(n.text)}</span>
-                          <span class="font-semibold tabular-nums">· ${n.mins}m</span>
-                        </button>
-                      `;
-                    }).join("")}
-                  </div>
-                ` : ""}
-                <div id="focus-up-next" class="z-card rounded-2xl px-3 py-2 flex items-center justify-between gap-2 text-[12px]">
-                  <button type="button" id="btn-bg-status" class="inline-flex items-center gap-1.5 font-medium truncate cursor-pointer" style="color: ${state.bgPermission === "granted" ? "var(--z-green)" : "var(--z-ink-2)"};">
-                    <span class="w-2 h-2 rounded-full shrink-0 ${state.bgPermission === "granted" && state.running ? "dot-live" : ""}" style="background:${state.bgPermission === "granted" ? "var(--z-green-dot)" : "var(--z-ink-3)"};"></span>
-                    <span class="truncate">${state.bgPermission === "granted" ? "Background Live · View" : "Run in background"}</span>
-                  </button>
-                  <button type="button" id="btn-dock-notes" class="press-spring font-semibold shrink-0 cursor-pointer tabular-nums" style="color: var(--z-blue);">Notes (${activeNotesCount})</button>
-                </div>
-              </div>
-            ` : `
-              <div id="focus-up-next" class="zen-chrome z-card rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-[12px]">
-                <span class="truncate" style="color: var(--z-ink-2);">Up next · <strong style="color: var(--z-ink);">${escName(activeTask?.name || "No active task")}</strong></span>
-                <span class="tabular-nums shrink-0 font-semibold" style="color: ${state.streakCompletedToday ? "var(--z-amber-deep)" : "var(--z-blue)"};">${state.todayMinutes}m / ${state.dailyGoal}m</span>
-              </div>
-            `}
+            ` : `<div class="h-4"></div>`}
           </div>
         `;
       } else if (state.tab === "schedule") {
@@ -2112,13 +2074,12 @@
 
               <div class="grid grid-cols-7 gap-0.5 text-center mt-0.5">
                 ${gridCells.map((cell) => `
-                  <button type="button"
+                    <button type="button"
                     data-cal-date="${cell.key}"
                     data-cal-offset="${cell.off}"
-                    class="cal-day-cell flex flex-col items-center justify-center py-1 cursor-pointer ${state.calGridExpanded && cell.locked ? "locked-day" : ""}"
+                    class="cal-day-cell flex flex-col items-center justify-center py-1 cursor-pointer ${state.calGridExpanded && cell.locked ? "opacity-55" : ""}"
                     style="min-height: ${state.calGridExpanded ? "38px" : "42px"}; ${cell.isSelected ? "background:var(--z-blue);color:#ffffff;opacity:1;" : (cell.isPast ? "color:var(--z-ink-3);" : "color:var(--z-ink);")}"
                     aria-label="${formatShortDate(cell.key)}${cell.locked ? " (Pro)" : ""}">
-                    ${state.calGridExpanded && cell.locked ? `<span class="absolute top-0.5 right-0.5" style="color:${cell.isSelected ? "#ffffff" : "var(--z-amber-deep)"};">${lockSvg("w-3 h-3")}</span>` : ""}
                     <span class="text-[13px] font-semibold tabular-nums leading-none" style="${!cell.isSelected && cell.isToday ? "color:var(--z-blue);" : ""}">${cell.dayNum}</span>
                     <span class="flex items-center gap-0.5 mt-1 h-1.5">
                       ${cell.catDots.map((cid, idx) => `<span class="w-1.5 h-1.5 rounded-full" style="background:${cell.isSelected ? (idx === 0 ? "#ffffff" : "rgba(255,255,255,0.72)") : getCat(cid).color};"></span>`).join("")}
@@ -2216,11 +2177,6 @@
                           </div>
                         </div>
                         <div class="flex items-center gap-1 shrink-0">
-                          ${totalCols === 1 ? `
-                            <button type="button" data-delete-task="${task.id}" class="delete-task-btn press-spring w-6 h-6 rounded-full flex items-center justify-center shrink-0 cursor-pointer" style="background:var(--z-elev);color:var(--z-ink-3);" aria-label="Remove ${esc(task.name)}" title="Remove task">
-                              ${trashSvg("w-3 h-3")}
-                            </button>
-                          ` : ""}
                           <button type="button" data-start-task="${task.id}" class="start-task-btn press-spring w-6 h-6 rounded-full flex items-center justify-center shrink-0 cursor-pointer" style="background:var(--z-elev);color:${cat.color};" aria-label="Start ${esc(task.name)}">
                             <svg viewBox="0 0 12 12" class="w-2.5 h-2.5 ml-0.5" fill="currentColor" aria-hidden="true"><path d="M2.5 1.6v8.8L10 6 2.5 1.6Z"/></svg>
                           </button>
@@ -2239,27 +2195,19 @@
         const sOff = sC * (1 - goalPct);
         const miniR = 11.5;
         const miniC = 2 * Math.PI * miniR;
-        const weekChain = [
-          { d: "M", done: true },
-          { d: "T", done: true },
-          { d: "W", done: true },
-          { d: "T", done: true },
-          { d: "F", done: true },
-          { d: "S", done: true },
-          { d: "S", done: state.streakCompletedToday, today: true },
-        ];
+        const weekChain = getLast7Days().map((item) => ({ d: item.label, done: item.done, today: item.today }));
         bodyHtml = `
-          <div class="flex-1 z-scroll px-4 pt-3 pb-4 space-y-3.5 view-enter">
+          <div class="flex-1 z-scroll px-4 pt-3 pb-4 space-y-4 view-enter">
             <div class="flex items-baseline justify-between gap-2 px-0.5">
               <div>
                 <p class="text-[12px] font-medium" style="color: var(--z-ink-2);">Activity</p>
-                <h2 class="text-[28px] font-bold leading-tight tracking-[-0.03em]">Streaks</h2>
+                <h2 class="text-[30px] font-bold leading-tight tracking-[-0.03em]">Streaks</h2>
               </div>
               <span class="text-[13px] font-medium tabular-nums" style="color: var(--z-ink-2);">Best ${state.bestStreak}d</span>
             </div>
 
             <!-- Hero Activity Ring Card -->
-            <div id="streak-hero-card" class="z-card rounded-[22px] p-4 space-y-4 relative overflow-hidden">
+            <div id="streak-hero-card" class="z-card rounded-[22px] p-5 space-y-4 relative overflow-hidden">
               <div class="flex items-center gap-4 relative">
                 <div class="relative w-[92px] h-[92px] shrink-0 flex items-center justify-center">
                   ${renderSparkBurst()}
@@ -2282,7 +2230,7 @@
                 </div>
               </div>
 
-              <button type="button" id="btn-complete-streak" class="press-spring w-full py-2.5 rounded-[14px] text-[14px] font-semibold text-white cursor-pointer" style="background: var(--z-amber-deep);">
+              <button type="button" id="btn-complete-streak" class="press-spring w-full py-2.5 rounded-full text-[14px] font-semibold text-white cursor-pointer" style="background: var(--z-amber-deep);">
                 ${state.streakCompletedToday ? "Replay Streak Celebration" : "Complete Today's Goal (+15m)"}
               </button>
             </div>
@@ -2312,23 +2260,6 @@
                     </div>
                   `;
                 }).join("")}
-              </div>
-            </div>
-
-            <!-- Daily Goal Picker -->
-            <div id="streak-goal-picker" class="z-card rounded-[22px] p-4 space-y-2.5">
-              <div class="flex items-center justify-between text-[12px]">
-                <span class="font-semibold">Daily Focus Target</span>
-                <span class="tabular-nums font-medium" style="color: var(--z-amber-deep);">${state.dailyGoal} min</span>
-              </div>
-              <div class="grid grid-cols-4 p-1 rounded-xl gap-1" style="background: var(--z-fill);">
-                ${[30, 45, 60, 90].map((g) => `
-                  <button type="button" data-goal="${g}" class="goal-btn py-1.5 rounded-lg text-[12px] font-semibold cursor-pointer transition-all tabular-nums" style="${
-                    state.dailyGoal === g
-                      ? "background: var(--z-elev); box-shadow: var(--z-seg-shadow); color: var(--z-ink);"
-                      : "color: var(--z-ink-2);"
-                  }">${g}m</button>
-                `).join("")}
               </div>
             </div>
 
@@ -2534,31 +2465,18 @@
       }
 
       return `
-        <!-- Decluttered Mobile Top Header -->
-        <div class="zen-chrome shrink-0 h-11 px-3.5 flex items-center justify-between gap-2 border-b z-glass" style="border-color: var(--z-line); border-bottom-width: 0.5px;">
-          <div class="flex items-center gap-1.5 font-semibold text-[15px] tracking-[-0.02em] shrink-0">
-            ${logoSvg(20)}
+        <!-- Minimal Top Header: Logo + Settings -->
+        <div class="zen-chrome shrink-0 h-12 px-4 flex items-center justify-between gap-2 border-b z-glass" style="border-color: var(--z-line); border-bottom-width: 0.5px;">
+          <div class="flex items-center gap-2 font-semibold text-[16px] tracking-[-0.02em] shrink-0">
+            ${logoSvg(22)}
             <span>Zoned</span>
           </div>
-          <div class="flex items-center gap-1.5 shrink-0">
-            <button type="button" id="phone-theme-btn" class="press-spring inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[12px] font-medium cursor-pointer whitespace-nowrap shrink-0" style="background: var(--z-fill); color: var(--z-ink);" aria-label="Open appearance themes">
-              <span class="inline-flex items-center shrink-0">
-                <span class="w-2.5 h-2.5 rounded-full border border-black/15" style="background: ${getProfileDef().lightAccent};"></span>
-                <span class="w-2.5 h-2.5 rounded-full -ml-1 border border-white/30" style="background: ${getProfileDef().darkBg};"></span>
-              </span>
-              <span>${getProfileDef().label}</span>
-            </button>
-            <button type="button" id="phone-streak-pill" class="press-spring inline-flex items-center gap-1 px-2 py-1 rounded-full text-[12px] font-semibold tabular-nums cursor-pointer whitespace-nowrap shrink-0 ${state.celebratingStreak ? "pill-pop" : ""}" style="background: var(--z-amber-soft); color: var(--z-amber-deep);" aria-label="Open streaks">
-              ${flameSvg("w-3 h-3", "currentColor")}
-              <span>${state.streakDays}d</span>
-            </button>
-            <button type="button" id="phone-guide-btn" class="press-spring w-7 h-7 rounded-full flex items-center justify-center cursor-pointer" style="background: var(--z-fill); color: var(--z-ink-2);" aria-label="Open guided tour">
-              <svg viewBox="0 0 16 16" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
-                <circle cx="8" cy="8" r="6"/>
-                <path d="M6.4 6.2a1.7 1.7 0 1 1 2.7 1.4c-.7.4-1.1.7-1.1 1.4M8 11.4v.1" stroke-linecap="round"/>
-              </svg>
-            </button>
-          </div>
+          <button type="button" id="phone-theme-btn" class="press-spring w-8 h-8 rounded-full inline-flex items-center justify-center cursor-pointer shrink-0" style="background: var(--z-fill); color: var(--z-ink-2);" aria-label="Open settings" title="Settings">
+            <svg viewBox="0 0 20 20" class="w-[17px] h-[17px]" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="10" cy="10" r="2.7"/>
+              <path d="M10 2.5v1.6M10 15.9v1.6M2.5 10h1.6M15.9 10h1.6M4.7 4.7l1.1 1.1M14.2 14.2l1.1 1.1M15.3 4.7l-1.1 1.1M5.8 14.2l-1.1 1.1"/>
+            </svg>
+          </button>
         </div>
 
         ${bodyHtml}
@@ -4301,113 +4219,109 @@
       const chassis = document.getElementById("phone-chassis");
       if (chassis) chassis.style.transform = "none";
 
-      const p = getProfileDef();
-      const modeName = state.theme === "dark" ? p.darkName : p.lightName;
+      const modePref = state.themePref || state.theme || "light";
 
       mount.classList.remove("hidden");
       mount.innerHTML = `
-        <div id="theme-backdrop" class="absolute inset-0 bg-black/42 backdrop-enter flex items-end justify-center p-2.5" style="backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);">
-          <div class="w-full rounded-[28px] p-4 pt-2.5 space-y-3.5 sheet-enter border max-h-[84%] flex flex-col" style="background: var(--z-elev); border-color: var(--z-line); box-shadow: var(--z-sheet-shadow); color: var(--z-ink);">
+        <div id="theme-backdrop" class="absolute inset-0 bg-black/40 backdrop-enter flex items-end justify-center p-2.5" style="backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);">
+          <div class="w-full rounded-[28px] p-5 pt-2.5 space-y-4 sheet-enter border max-h-[86%] flex flex-col overflow-y-auto z-scroll" style="background: var(--z-elev); border-color: var(--z-line); box-shadow: var(--z-sheet-shadow); color: var(--z-ink);">
             <div class="w-9 h-1 rounded-full mx-auto opacity-25 shrink-0" style="background: var(--z-ink);"></div>
 
             <div class="flex items-center justify-between gap-2 shrink-0">
-              <div class="min-w-0">
-                <p class="text-[16px] font-semibold leading-tight">Appearance</p>
-                <p class="text-[12px] truncate" style="color: var(--z-ink-2);">${p.label} · ${modeName}</p>
-              </div>
-              <button type="button" id="theme-sheet-done" class="press-spring px-3 py-1 rounded-full text-[13px] font-semibold text-white cursor-pointer shrink-0" style="background: var(--z-blue);">Done</button>
+              <p class="text-[20px] font-bold tracking-[-0.02em]">Settings</p>
+              <button type="button" id="theme-sheet-done" class="press-spring px-3.5 py-1 rounded-full text-[13px] font-semibold text-white cursor-pointer shrink-0" style="background: var(--z-blue);">Done</button>
             </div>
 
-            <!-- Profile-Specific Light / Dark Switcher -->
-            <div class="space-y-1.5 shrink-0">
-              <p class="text-[12px] font-semibold" style="color: var(--z-ink-2);">Lighting for ${p.label}</p>
-              <div class="grid grid-cols-2 p-1 rounded-xl gap-1" style="background: var(--z-fill);">
-                <button type="button" data-ts-mode="light" class="ts-mode-btn flex flex-col items-center justify-center py-2 px-2 rounded-lg cursor-pointer transition-all" style="${
-                  state.theme === "light"
-                    ? "background: var(--z-elev); box-shadow: var(--z-seg-shadow); color: var(--z-ink);"
-                    : "color: var(--z-ink-2);"
-                }">
-                  <span class="inline-flex items-center gap-1.5 text-[12px] font-semibold">
-                    <svg viewBox="0 0 16 16" class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="8" cy="8" r="2.8"/><path d="M8 1.8v1.4M8 12.8v1.4M1.8 8h1.4M12.8 8h1.4M3.6 3.6l1 1M11.4 11.4l1 1M12.4 3.6l-1 1M4.6 11.4l-1 1" stroke-linecap="round"/></svg>
-                    <span>Light</span>
-                  </span>
-                  <span class="text-[12px] truncate max-w-full" style="color: var(--z-ink-3);">${p.lightName}</span>
-                </button>
-                <button type="button" data-ts-mode="dark" class="ts-mode-btn flex flex-col items-center justify-center py-2 px-2 rounded-lg cursor-pointer transition-all" style="${
-                  state.theme === "dark"
-                    ? "background: var(--z-elev); box-shadow: var(--z-seg-shadow); color: var(--z-ink);"
-                    : "color: var(--z-ink-2);"
-                }">
-                  <span class="inline-flex items-center gap-1.5 text-[12px] font-semibold">
-                    <svg viewBox="0 0 16 16" class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12.8 9.8A5.2 5.2 0 0 1 6.2 3.2a5.2 5.2 0 1 0 6.6 6.6Z" stroke-linejoin="round"/></svg>
-                    <span>Dark</span>
-                  </span>
-                  <span class="text-[12px] truncate max-w-full" style="color: var(--z-ink-3);">${p.darkName}</span>
-                </button>
+            <!-- Light / Dark / System -->
+            <div class="space-y-2 shrink-0">
+              <p class="text-[12px] font-medium" style="color: var(--z-ink-2);">Appearance</p>
+              <div class="grid grid-cols-3 p-1 rounded-xl gap-1" style="background: var(--z-fill);">
+                ${[
+                  { id: "light", label: "Light" },
+                  { id: "dark", label: "Dark" },
+                  { id: "system", label: "System" },
+                ].map((opt) => `
+                  <button type="button" data-ts-mode="${opt.id}" class="ts-mode-btn py-1.5 rounded-lg text-[12px] font-semibold cursor-pointer transition-all" style="${
+                    modePref === opt.id
+                      ? "background: var(--z-elev); box-shadow: var(--z-seg-shadow); color: var(--z-ink);"
+                      : "color: var(--z-ink-2);"
+                  }">${opt.label}</button>
+                `).join("")}
               </div>
             </div>
 
-            <!-- 2x2 Color Profile Cards -->
-            <div class="space-y-1.5 shrink-0">
-              <p class="text-[12px] font-semibold" style="color: var(--z-ink-2);">Color Profile</p>
-              <div class="grid grid-cols-2 gap-2">
+            <!-- Small Color Dots -->
+            <div class="flex items-center justify-between gap-3 py-1 shrink-0">
+              <span class="text-[13px] font-medium">Accent</span>
+              <div class="flex items-center gap-2.5">
                 ${PROFILE_LIST.map((pid) => {
                   const item = PROFILE_DEFS[pid];
                   const active = state.profile === pid;
+                  const dotColor = state.theme === "dark" ? item.darkAccent : item.lightAccent;
                   return `
-                    <button type="button" data-ts-profile="${item.id}" class="ts-profile-btn press-spring text-left rounded-2xl p-3 space-y-2 cursor-pointer transition-all" style="${
-                      active
-                        ? "border: 1.5px solid var(--z-blue); background: var(--z-blue-soft);"
-                        : "border: 1px solid var(--z-line); background: var(--z-bg);"
-                    }">
-                      <div class="flex items-center justify-between gap-2">
-                        <div class="flex items-center">
-                          <span class="w-6 h-6 rounded-full flex items-center justify-center border border-black/10" style="background: ${item.lightBg};">
-                            <span class="w-2.5 h-2.5 rounded-full" style="background: ${item.lightAccent};"></span>
-                          </span>
-                          <span class="w-6 h-6 rounded-full -ml-1.5 flex items-center justify-center border border-white/20" style="background: ${item.darkBg};">
-                            <span class="w-2.5 h-2.5 rounded-full" style="background: ${item.darkAccent};"></span>
-                          </span>
-                        </div>
-                        ${active ? `<span class="w-5 h-5 rounded-full flex items-center justify-center text-white shrink-0" style="background: var(--z-blue);">${checkSvg("w-3 h-3")}</span>` : ""}
-                      </div>
-                      <div class="min-w-0">
-                        <p class="text-[13px] font-semibold leading-tight" style="color: var(--z-ink);">${item.label}</p>
-                        <p class="text-[12px] truncate" style="color: var(--z-ink-2);">${item.tagline}</p>
-                      </div>
-                    </button>
+                    <button type="button" data-ts-profile="${item.id}" aria-label="${item.label}" title="${item.label}" class="ts-profile-btn press-spring w-7 h-7 rounded-full cursor-pointer transition-all flex items-center justify-center" style="background:${dotColor};box-shadow:${active ? "0 0 0 2.5px var(--z-elev), 0 0 0 4px " + dotColor : "inset 0 0 0 1px rgba(0,0,0,0.10)"};"></button>
                   `;
                 }).join("")}
               </div>
             </div>
 
-            <div class="grid grid-cols-2 gap-2 pt-2 border-t shrink-0" style="border-color: var(--z-line);">
-              <button type="button" id="ts-replay-intro" class="press-spring py-2 rounded-xl text-[12px] font-semibold cursor-pointer" style="background: var(--z-bg); color: var(--z-ink); border: 1px solid var(--z-line);">Replay Intro</button>
-              <button type="button" id="ts-test-alert" class="press-spring py-2 rounded-xl text-[12px] font-semibold cursor-pointer" style="background: var(--z-blue-soft); color: var(--z-blue);">Test 10m Alert</button>
+            <!-- Daily Target (moved from Streaks) -->
+            <div class="space-y-2 pt-2 border-t shrink-0" style="border-color: var(--z-line);">
+              <div class="flex items-center justify-between text-[13px]">
+                <span class="font-medium">Daily Target</span>
+                <span class="tabular-nums font-medium" style="color: var(--z-ink-2);">${state.dailyGoal} min</span>
+              </div>
+              <div class="grid grid-cols-4 p-1 rounded-xl gap-1" style="background: var(--z-fill);">
+                ${[30, 45, 60, 90].map((g) => `
+                  <button type="button" data-goal="${g}" class="goal-btn py-1.5 rounded-lg text-[12px] font-semibold cursor-pointer transition-all tabular-nums" style="${
+                    state.dailyGoal === g
+                      ? "background: var(--z-elev); box-shadow: var(--z-seg-shadow); color: var(--z-ink);"
+                      : "color: var(--z-ink-2);"
+                  }">${g}m</button>
+                `).join("")}
+              </div>
             </div>
+
+            <!-- Background Option & Task Reminders -->
+            <div class="rounded-2xl overflow-hidden border divide-y shrink-0" style="background: var(--z-bg); border-color: var(--z-line); --tw-divide-opacity: 1;">
+              <button type="button" id="ts-bg-option" class="w-full px-4 py-3 flex items-center justify-between gap-3 text-left cursor-pointer">
+                <span class="text-[13px] font-medium">Background Timer</span>
+                <span class="text-[12px] font-medium" style="color: ${state.bgPermission === "granted" ? "var(--z-green)" : "var(--z-ink-2)"};">${state.bgPermission === "granted" ? "On" : "Enable"}</span>
+              </button>
+              <div class="w-full px-4 py-3 flex items-center justify-between gap-3" style="border-top: 0.5px solid var(--z-line);">
+                <span class="text-[13px] font-medium">Task Reminders</span>
+                <button type="button" id="ts-reminders-toggle" class="ios-switch cursor-pointer shrink-0" data-on="${state.taskReminders}" style="background: ${state.taskReminders ? "var(--z-green-dot)" : "var(--z-fill-strong)"};" aria-label="Toggle task reminders"></button>
+              </div>
+            </div>
+
+            <button type="button" id="ts-replay-intro" class="press-spring w-full py-2.5 rounded-full text-[13px] font-semibold cursor-pointer shrink-0" style="background: var(--z-fill); color: var(--z-ink);">Replay Intro</button>
           </div>
         </div>
       `;
 
+      const bgOptionBtn = document.getElementById("ts-bg-option");
+      if (bgOptionBtn) bgOptionBtn.onclick = () => {
+        state.themeSheetOpen = false;
+        renderThemeSheet();
+        if (state.bgPermission === "granted") {
+          state.liveTimerNotifOpen = true;
+          renderLiveTimerNotif();
+        } else {
+          state.bgPermSheetOpen = true;
+          renderBgPermSheet();
+        }
+      };
+      const remToggle = document.getElementById("ts-reminders-toggle");
+      if (remToggle) remToggle.onclick = () => {
+        state.taskReminders = !state.taskReminders;
+        renderThemeSheet();
+      };
       const replayIntroBtn = document.getElementById("ts-replay-intro");
       if (replayIntroBtn) replayIntroBtn.onclick = () => {
         state.themeSheetOpen = false;
         state.onboardingSlide = 0;
         state.onboardingOpen = true;
         render();
-      };
-      const testAlertBtn = document.getElementById("ts-test-alert");
-      if (testAlertBtn) testAlertBtn.onclick = () => {
-        state.themeSheetOpen = false;
-        renderThemeSheet();
-        const banner = document.getElementById("os-notif-banner");
-        if (banner) banner.classList.remove("hidden");
-        playChime("alert");
-        if (window.ZonedNative) {
-          try {
-            window.ZonedNative.triggerAlert("Zoned Alert · System Architecture", "Starts in 10 min · Ready to focus", getProfileAccent());
-          } catch {}
-        }
       };
 
       document.getElementById("theme-backdrop").onclick = (e) => {
@@ -4422,15 +4336,27 @@
       };
       document.querySelectorAll(".ts-mode-btn").forEach((btn) => {
         btn.onclick = () => {
-          state.theme = btn.getAttribute("data-ts-mode");
+          const mode = btn.getAttribute("data-ts-mode");
+          state.themePref = mode;
+          if (mode === "system") {
+            const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+            state.theme = prefersDark ? "dark" : "light";
+          } else {
+            state.theme = mode;
+          }
           render();
         };
       });
       document.querySelectorAll(".ts-profile-btn").forEach((btn) => {
         btn.onclick = () => {
           state.profile = btn.getAttribute("data-ts-profile");
-          const chosen = getProfileDef();
-          showPhoneToast(`${chosen.label} · ${state.theme === "dark" ? chosen.darkName : chosen.lightName}`);
+          render();
+        };
+      });
+      document.querySelectorAll("#theme-sheet-mount .goal-btn").forEach((btn) => {
+        btn.onclick = () => {
+          state.dailyGoal = Number(btn.getAttribute("data-goal"));
+          state.streakCompletedToday = state.todayMinutes >= state.dailyGoal;
           render();
         };
       });
