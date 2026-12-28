@@ -4609,17 +4609,20 @@
             ghost.textContent = task.name;
           };
 
-          const onUp = () => {
+          const onUp = (upEv) => {
+            const cancelled = upEv && upEv.type === "pointercancel";
             if (window.__zonedExpandTimer) {
               clearTimeout(window.__zonedExpandTimer);
               window.__zonedExpandTimer = null;
             }
             window.removeEventListener("pointermove", onMove);
             window.removeEventListener("pointerup", onUp);
+            window.removeEventListener("pointercancel", onUp);
             el.classList.remove("is-dragging");
             if (ghost) ghost.remove();
             clearDragHighlights();
             state.dragging = false;
+            if (cancelled) return;
             if (!moved) {
               openTaskEditor(task.id);
               return;
@@ -4652,12 +4655,18 @@
 
           window.addEventListener("pointermove", onMove, { passive: false });
           window.addEventListener("pointerup", onUp);
+          window.addEventListener("pointercancel", onUp);
         });
       });
 
-      // Empty timeline slot click / vertical drag-to-create
+      // Empty timeline slot: press and hold, then optionally drag, to create
       const track = document.getElementById("cal-timeline-track");
       if (track) {
+        let armed = false;
+        track.style.userSelect = track.style.webkitUserSelect = "none";
+        track.addEventListener("contextmenu", (ev) => ev.preventDefault());
+        // once the hold has registered, dragging sizes the task and must not scroll
+        track.addEventListener("touchmove", (ev) => { if (armed) ev.preventDefault(); }, { passive: false });
         track.addEventListener("pointerdown", (e) => {
           if (e.target.closest(".cal-event-block") || e.target.closest(".start-task-btn") || e.target.closest(".delete-task-btn")) return;
           if (e.button !== undefined && e.button !== 0) return;
@@ -4667,26 +4676,42 @@
           let durMin = 60;
           const preview = document.getElementById("cal-slot-preview");
           let dragged = false;
+          armed = false;
+          const showPreview = () => {
+            if (!preview) return;
+            const cols = getCollisions(state.selectedDateKey, anchorMin, durMin);
+            preview.style.top = `${((anchorMin - TL_START_HOUR * 60) / 60) * TL_HOUR_PX + 1}px`;
+            preview.style.height = `${Math.max(26, (durMin / 60) * TL_HOUR_PX - 2)}px`;
+            preview.classList.toggle("collides", cols.length > 0);
+            preview.classList.remove("hidden");
+          };
+          const holdTimer = setTimeout(() => { armed = true; nativeHaptic("tap"); showPreview(); }, 450);
+          const stop = () => {
+            clearTimeout(holdTimer);
+            window.removeEventListener("pointermove", onMove);
+            window.removeEventListener("pointerup", onUp);
+            window.removeEventListener("pointercancel", stop);
+            if (preview) preview.classList.add("hidden");
+            armed = false;
+          };
 
           const onMove = (ev) => {
+            if (!armed) {
+              if (Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) > 10) stop();
+              return;
+            }
             if (Math.abs(ev.clientY - e.clientY) < 10 && !dragged) return;
             dragged = true;
             const curRaw = TL_START_HOUR * 60 + ((ev.clientY - tRect.top) / TL_HOUR_PX) * 60;
             const snappedEnd = Math.max(anchorMin + 30, Math.min(TL_END_HOUR * 60, Math.round(curRaw / 30) * 30));
             durMin = snappedEnd - anchorMin;
-            if (preview) {
-              const cols = getCollisions(state.selectedDateKey, anchorMin, durMin);
-              preview.style.top = `${((anchorMin - TL_START_HOUR * 60) / 60) * TL_HOUR_PX + 1}px`;
-              preview.style.height = `${Math.max(26, (durMin / 60) * TL_HOUR_PX - 2)}px`;
-              preview.classList.toggle("collides", cols.length > 0);
-              preview.classList.remove("hidden");
-            }
+            showPreview();
           };
 
           const onUp = () => {
-            window.removeEventListener("pointermove", onMove);
-            window.removeEventListener("pointerup", onUp);
-            if (preview) preview.classList.add("hidden");
+            const held = armed;
+            stop();
+            if (!held) return;
             const selOff = offsetFromDateKey(state.selectedDateKey);
             if (isLockedOffset(selOff)) {
               openProSheet(formatShortDate(state.selectedDateKey), { type: "create", dateKey: state.selectedDateKey, startMin: anchorMin, durationMin: durMin });
@@ -4697,6 +4722,7 @@
 
           window.addEventListener("pointermove", onMove);
           window.addEventListener("pointerup", onUp);
+          window.addEventListener("pointercancel", stop);
         });
       }
     }
@@ -5488,27 +5514,11 @@
       });
     }, { capture: true, passive: true });
 
-    // Zoned build: scroll-dialog-1228
+    // Zoned build: card-default-1229
     const look = document.createElement("style");
-    look.textContent = `body[data-layout=full] #composer-backdrop>*{height:100%!important;max-height:100%!important;border-radius:0!important}
-      body[data-layout=card] #composer-backdrop{justify-content:center!important;align-items:center!important;padding:14px}
-      body[data-layout=card] #composer-backdrop>*{border-radius:28px!important;max-height:88%!important}`;
+    look.textContent = `#composer-backdrop{justify-content:center!important;align-items:center!important;padding:14px}
+      #composer-backdrop>*{border-radius:28px!important;max-height:88%!important}`;
     document.head.appendChild(look);
-    document.body.dataset.layout = store("zoned_layout") || "sheet";
-    setInterval(() => {
-      const theme = $("#theme-backdrop > *");
-      if (!theme || $("#layouts")) return;
-      const box = document.createElement("div"); box.id = "layouts";
-      box.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;padding:10px;font-size:13px;color:var(--z-ink)";
-      box.innerHTML = '<b style="width:100%">New task layout</b>';
-      const paint = () => box.querySelectorAll("button").forEach((b) => (b.style.cssText = `padding:8px 14px;border-radius:99px;border:2px solid ${b.dataset.v === document.body.dataset.layout ? "var(--z-blue)" : "var(--z-line)"}`));
-      [["sheet", "Bottom sheet"], ["full", "Full screen"], ["card", "Floating card"]].forEach(([v, n]) => {
-        const b = document.createElement("button"); b.type = "button"; b.dataset.v = v; b.textContent = n;
-        b.onclick = () => { document.body.dataset.layout = v; store("zoned_layout", v); paint(); };
-        box.appendChild(b);
-      });
-      theme.appendChild(box); paint();
-    }, 150);
 
     let sw = null;
     document.addEventListener("touchstart", (e) => {
