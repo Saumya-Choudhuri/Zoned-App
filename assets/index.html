@@ -2185,6 +2185,7 @@
                           </div>
                         </div>
                         <div class="flex items-center gap-1 shrink-0">
+                          <button type="button" data-delete-task="${task.id}" aria-label="Delete task" class="delete-task-btn w-8 h-8 rounded-full flex items-center justify-center shrink-0 cursor-pointer" style="background:var(--z-elev);color:var(--z-ink-2);">${trashSvg("w-3.5 h-3.5")}</button>
                           <button type="button" data-start-task="${task.id}" class="start-task-btn press-spring w-6 h-6 rounded-full flex items-center justify-center shrink-0 cursor-pointer" style="background:var(--z-elev);color:${cat.color};" aria-label="Start ${esc(task.name)}">
                             <svg viewBox="0 0 12 12" class="w-2.5 h-2.5 ml-0.5" fill="currentColor" aria-hidden="true"><path d="M2.5 1.6v8.8L10 6 2.5 1.6Z"/></svg>
                           </button>
@@ -2348,10 +2349,14 @@
             <!-- Categorisation Donut / Daily Bar Graph -->
             <div id="insights-chart-card" class="z-card rounded-[22px] p-4 space-y-3">
               <div class="flex items-center justify-between gap-2 text-[12px]">
-                <span class="font-semibold">${true ? "Categorisation" : "Daily Focus"}</span>
+                <span class="font-semibold">${state.insightsGraphMode === "categories" ? "Categorisation" : "Daily Focus"}</span>
+                <div id="insights-graph-seg" class="inline-flex p-[2px] rounded-lg" style="background: var(--z-fill);">
+                  <button type="button" data-gmode="categories" class="gmode-btn px-2 py-0.5 rounded-md text-[12px] font-semibold cursor-pointer" style="${state.insightsGraphMode === "categories" ? "background:var(--z-elev);box-shadow:var(--z-seg-shadow);color:var(--z-ink)" : "color:var(--z-ink-2)"}">Split</button>
+                  <button type="button" data-gmode="daily" class="gmode-btn px-2 py-0.5 rounded-md text-[12px] font-semibold cursor-pointer" style="${state.insightsGraphMode === "daily" ? "background:var(--z-elev);box-shadow:var(--z-seg-shadow);color:var(--z-ink)" : "color:var(--z-ink-2)"}">Daily</button>
+                </div>
               </div>
 
-              ${true ? `
+              ${state.insightsGraphMode === "categories" ? `
                 <div class="flex flex-col items-center gap-3">
                   <div class="relative w-[124px] h-[124px] shrink-0 flex items-center justify-center">
                     <svg viewBox="0 0 116 116" class="w-[124px] h-[124px]" aria-label="Category breakdown donut chart">
@@ -4377,6 +4382,54 @@
       }
       render();
     }
+
+    // Full-screen Zen: landscape flip clock or analog + calendar
+      const zfs = { real: false, analog: false, html: "" };
+      function zenFlip(t) {
+        return t.split(":").map((v) => `<div style="position:relative;background:#1c1c1e;border-radius:4vmin;padding:0 3vmin;font:700 ${t.length > 5 ? 30 : 46}vmin/1.35 'Oswald','Roboto Condensed',sans-serif;color:#d6d6d6;font-variant-numeric:tabular-nums">${v}<i style="position:absolute;left:0;right:0;top:50%;height:3px;background:#000"></i></div>`).join("");
+      }
+      function zenAnalog(d) {
+        const hand = (a, len, w, c) => `<line x1="100" y1="100" x2="100" y2="${100 - len}" stroke="${c}" stroke-width="${w}" stroke-linecap="round" transform="rotate(${a} 100 100)"/>`;
+        let k = "";
+        for (let n = 1; n <= 12; n++) k += `<text x="${100 + 76 * Math.sin(n * Math.PI / 6)}" y="${106 - 76 * Math.cos(n * Math.PI / 6)}" text-anchor="middle" font-size="17" font-weight="600" fill="#fff">${n}</text>`;
+        const y = d.getFullYear(), m = d.getMonth();
+        let c = [..."SMTWTFS"].map((x) => `<b style="color:#888">${x}</b>`).join("") + "<span></span>".repeat(new Date(y, m, 1).getDay());
+        for (let n = 1; n <= new Date(y, m + 1, 0).getDate(); n++) c += `<span style="border-radius:50%;${n === d.getDate() ? "background:#ff453a" : ""}">${n}</span>`;
+        return `<svg viewBox="0 0 200 200" style="width:62vmin;height:62vmin">${k}${hand(d.getHours() % 12 * 30 + d.getMinutes() / 2, 45, 7, "#fff")}${hand(d.getMinutes() * 6, 68, 5, "#fff")}${hand(d.getSeconds() * 6, 80, 1.5, "#ff9f0a")}<circle cx="100" cy="100" r="4" fill="#ff9f0a"/></svg>
+          <div><div style="color:#ff453a;font-weight:700;font-size:5vmin;text-transform:uppercase">${d.toLocaleString("en", { month: "long" })}</div><div style="display:grid;grid-template-columns:repeat(7,8vmin);text-align:center;font-size:4vmin;line-height:8vmin">${c}</div></div>`;
+      }
+      function zenTick() {
+        const app = state.view === "app" && state.tab === "focus";
+        let o = document.getElementById("zfs"), p = document.getElementById("zfs-go");
+        if (app && state.running && !state.zen) {
+          if (!p) {
+            p = document.createElement("button"); p.id = "zfs-go"; p.textContent = "Full screen Zen";
+            p.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);bottom:84px;z-index:60;padding:10px 20px;border-radius:99px;background:#000;color:#fff;font-size:14px;font-weight:600";
+            p.onclick = () => { state.zen = true; render(); };
+            document.body.appendChild(p);
+          }
+        } else if (p) p.remove();
+        if (!app || !state.zen) { if (o) o.remove(); return; }
+        if (!o) {
+          o = document.createElement("div"); o.id = "zfs"; zfs.html = "";
+          o.onclick = (e) => {
+            const a = e.target.dataset.z;
+            if (a === "exit") { state.zen = false; o.remove(); render(); return; }
+            if (a) { zfs[a] = !zfs[a]; zfs.html = ""; zenTick(); }
+          };
+          document.body.appendChild(o);
+        }
+        const tall = innerHeight > innerWidth, w = Math.max(innerWidth, innerHeight), h = Math.min(innerWidth, innerHeight);
+        o.style.cssText = `position:fixed;z-index:999;background:#000;color:#fff;left:50%;top:50%;width:${w}px;height:${h}px;transform:translate(-50%,-50%) rotate(${tall ? 90 : 0}deg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4vmin`;
+        const d = new Date(), task = state.tasks.find((t) => t.id === state.activeTaskId);
+        const left = (document.getElementById("live-timer-readout")?.textContent || "00:00:00").trim().replace(/^00:/, "");
+        const now = `${d.getHours() % 12 || 12}:${String(d.getMinutes()).padStart(2, "0")}`;
+        const small = `${String(task ? task.name : "Focus").replace(/</g, "&lt;")} · ${zfs.real ? left + " left" : now + (d.getHours() < 12 ? " AM" : " PM")}`;
+        const btn = (z, t) => `<button type="button" data-z="${z}" style="padding:2vmin 4vmin;border-radius:99px;background:#1c1c1e;color:#aaa;font-size:13px">${t}</button>`;
+        const html = `<div style="display:flex;gap:6vmin;align-items:center">${zfs.analog ? zenAnalog(d) : zenFlip(zfs.real ? now : left)}</div><div style="color:#8e8e93;font-size:15px">${small}</div><div style="display:flex;gap:12px">${zfs.analog ? "" : btn("real", zfs.real ? "Show task timer" : "Show clock")}${btn("analog", zfs.analog ? "Flip style" : "Analog + calendar")}${btn("exit", "Exit")}</div>`;
+        if (html !== zfs.html) { o.innerHTML = html; zfs.html = html; }
+      }
+      setInterval(zenTick, 250);
 
     function render() {
       syncActiveTaskState(state.selectedDateKey);
