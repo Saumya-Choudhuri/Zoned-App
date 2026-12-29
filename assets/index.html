@@ -3523,7 +3523,8 @@
         const title = (state.composerTitleDraft || "").trim();
 
         if (isEditing) {
-          const target = state.tasks.find((t) => t.id === state.editingTaskId);
+          let target = state.tasks.find((t) => t.id === state.editingTaskId);
+            if (target && (state.composerType === "timer" ? false : target.startMin !== state.composerStartMin || target.dateKey !== state.selectedDateKey)) target = keepRecord(target);
           if (target) {
             target.name = title;
             target.categoryId = state.composerCategory;
@@ -4267,8 +4268,8 @@
                 <span class="font-medium">Daily Target</span>
                 <span class="tabular-nums font-medium" style="color: var(--z-ink-2);">${state.dailyGoal} min</span>
               </div>
-              <div class="grid grid-cols-4 p-1 rounded-xl gap-1" style="background: var(--z-fill);">
-                ${[30, 45, 60, 90].map((g) => `
+              <div class="grid grid-cols-5 p-1 rounded-xl gap-1" style="background: var(--z-fill);">
+                ${[15, 30, 45, 60, 90].map((g) => `
                   <button type="button" data-goal="${g}" class="goal-btn py-1.5 rounded-lg text-[12px] font-semibold cursor-pointer transition-all tabular-nums" style="${
                     state.dailyGoal === g
                       ? "background: var(--z-elev); box-shadow: var(--z-seg-shadow); color: var(--z-ink);"
@@ -4629,7 +4630,7 @@
                 openProSheet(formatShortDate(targetKey), { type: "move", taskId: task.id, dateKey: targetKey });
                 return;
               }
-              task.dateKey = targetKey;
+              keepRecord(task).dateKey = targetKey;
               state.selectedDateKey = targetKey;
               showPhoneToast(`Moved to ${formatShortDate(targetKey)}`);
               render();
@@ -4640,8 +4641,9 @@
                 return;
               }
               const cols = getCollisions(state.selectedDateKey, dropStartMin, task.durationMin, task.id);
-              task.type = "time";
-              task.startMin = dropStartMin;
+              const dest = dropStartMin === task.startMin ? task : keepRecord(task);
+              dest.type = "time";
+              dest.startMin = dropStartMin;
               showPhoneToast(cols.length > 0 ? `Moved to ${formatMinToTime(dropStartMin)} (overlap)` : `Scheduled ${formatMinToTime(dropStartMin)}`);
               render();
             }
@@ -5540,8 +5542,8 @@
       e.stopPropagation();
       const when = (t.dateKey === TODAY_KEY ? "today" : "on " + formatShortDate(t.dateKey)) + " at " + formatTaskRange(t);
       ask(`"${t.name}" is scheduled ${when}. It will be moved to the current time (${formatMinToTime(now)}) in your calendar.`, [["Move and start", () => {
-        t.dateKey = TODAY_KEY; t.startMin = now; state.selectedDateKey = TODAY_KEY;
-        rang.push([t.id, t.dateKey, t.startMin, t.remindMin, "start"].join("|")); store("zoned_rang", JSON.stringify(rang));
+        const u = keepRecord(t); u.dateKey = TODAY_KEY; u.startMin = now; state.selectedDateKey = TODAY_KEY; state.activeTaskId = u.id;
+        rang.push([u.id, u.dateKey, u.startMin, u.remindMin, "start"].join("|")); store("zoned_rang", JSON.stringify(rang));
         persistNativeState();
         shiftOk = true; $("#btn-timer-toggle")?.click(); shiftOk = false;
       }]]);
@@ -5628,6 +5630,47 @@
         break;
       }
     }, 3000);
+
+    function keepRecord(task) {
+      if (!focusLog.some((x) => x.t === task.id)) return task;
+      const copy = { ...task, id: Date.now(), notes: [], done: false, completed: false };
+      state.tasks.push(copy);
+      showPhoneToast("Your record is kept. A copy was made.");
+      return copy;
+    }
+    // Focus tab: don't auto-select an old task
+    let manualId = null;
+    setInterval(() => {
+      if (state.taskPickerOpen) { manualId = "picking"; return; }
+      if (manualId === "picking") manualId = state.activeTaskId;
+      const today = state.tasks.filter((t) => t.dateKey === TODAY_KEY);
+      const active = state.tasks.find((t) => t.id === state.activeTaskId);
+      if (!state.running && !state.timerSessionSec && active?.dateKey !== TODAY_KEY && state.activeTaskId !== manualId) {
+        const next = today[0]?.id ?? null;
+        if (next !== state.activeTaskId) { state.activeTaskId = next; render(); }
+      }
+      const label = document.querySelector("#btn-pick-active-task .truncate");
+      if (label && !today.length && !state.tasks.some((t) => t.id === state.activeTaskId) && label.textContent !== "+ Create new task") label.textContent = "+ Create new task";
+    }, 200);
+    document.addEventListener("click", (e) => {
+      const pill = e.target.closest("#btn-pick-active-task");
+      if (!pill || pill.textContent.trim() !== "+ Create new task") return;
+      e.stopPropagation();
+      state.tab = "schedule"; state.selectedDateKey = TODAY_KEY; render();
+      document.getElementById("btn-add-task")?.click();
+    }, true);
+    // Insights: your notes instead of the export list
+    setInterval(() => {
+      const card = document.getElementById("insights-breakdown");
+      if (state.tab !== "insights" || !card || card.dataset.notes) return;
+      card.dataset.notes = "1";
+      const safe = (v) => String(v ?? "").replace(/</g, "&lt;");
+      const notes = state.tasks.flatMap((t) => (t.notes || []).map((n) => ({ t, n }))).sort((a, b) => b.n.id - a.n.id);
+      card.innerHTML = `<p class="font-semibold text-[14px]">Your notes</p>` + (notes.map(({ t, n }) => {
+        const at = n.id > 1e12 ? new Date(n.id - 200).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "";
+        return `<div style="border-top:1px solid var(--z-line);padding-top:10px"><p class="text-[14px]">${safe(n.text)}</p><p class="text-[12px]" style="color:var(--z-ink-2)">${safe(t.name)} · ${safe(CATEGORIES[n.categoryId || t.categoryId]?.label)} · ${at}${n.mins ? ` · ${n.mins} min` : ""}</p></div>`;
+      }).join("") || `<p class="text-[13px]" style="color:var(--z-ink-3)">No notes yet.</p>`);
+    }, 150);
 
     render();
     if (!state.onboardingSeen) {
