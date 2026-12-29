@@ -1231,8 +1231,7 @@
 
     function getActiveTask() {
       return state.tasks.find((t) => t.id === state.activeTaskId)
-        || state.tasks.find((t) => t.dateKey === state.selectedDateKey)
-        || state.tasks[0]
+        || state.tasks.find((t) => t.dateKey === TODAY_KEY)
         || null;
     }
 
@@ -1242,8 +1241,7 @@
         state.activeTaskName = current.name;
         return current;
       }
-      const nextTask = state.tasks.find((t) => t.dateKey === preferDateKey)
-        || state.tasks[0]
+      const nextTask = state.tasks.find((t) => t.dateKey === TODAY_KEY)
         || null;
       state.activeTaskId = nextTask ? nextTask.id : null;
       state.activeTaskName = nextTask ? nextTask.name : "No active task";
