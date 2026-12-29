@@ -5223,7 +5223,7 @@
       .app-tab-btn{border-radius:22px;transition:background .3s,transform .3s}
       body[data-t=focus] [data-tab=focus],body[data-t=schedule] [data-tab=schedule],body[data-t=streaks] [data-tab=streaks],body[data-t=insights] [data-tab=insights]{background:rgba(120,120,128,.16);box-shadow:inset 0 1px 0 rgba(255,255,255,.6)}`;
     document.head.appendChild(css);
-    setInterval(() => (document.body.dataset.t = state.tab), 150);
+    setInterval(() => { if (document.body.dataset.t !== state.tab) document.body.dataset.t = state.tab; }, 150);
     function ask(title, choices) {
       const o = document.createElement("div");
       o.id = "ask";
@@ -5637,7 +5637,8 @@
       return copy;
     }
     // Focus tab: don't auto-select an old task
-    let manualId = null;
+    let manualId = null, pickOnce = true;
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) pickOnce = true; });
     setInterval(() => {
       if (state.taskPickerOpen) { manualId = "picking"; return; }
       if (manualId === "picking") manualId = state.activeTaskId;
@@ -5645,7 +5646,8 @@
       const active = state.tasks.find((t) => t.id === state.activeTaskId);
       if (!state.running && !state.timerSessionSec && active?.dateKey !== TODAY_KEY && state.activeTaskId !== manualId) {
         const next = today[0]?.id ?? null;
-        if (next !== state.activeTaskId) { state.activeTaskId = next; render(); }
+        if (next !== state.activeTaskId && pickOnce) { state.activeTaskId = next; render(); }
+        pickOnce = false;
       }
       const label = document.querySelector("#btn-pick-active-task .truncate");
       if (label && !today.length && !state.tasks.some((t) => t.id === state.activeTaskId) && label.textContent !== "+ Create new task") label.textContent = "+ Create new task";
