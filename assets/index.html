@@ -17,32 +17,32 @@
 
     /* Zoned App Theme Tokens — strictly scoped inside the phone screen */
     [data-app-theme="light"] {
-      --z-bg: #f2f2f7;
+      --z-bg: #f5f5f7;
       --z-elev: #ffffff;
       --z-elev-2: #fbfbfd;
-      --z-fill: rgba(118, 118, 128, 0.11);
-      --z-fill-strong: rgba(118, 118, 128, 0.18);
-      --z-glass: rgba(249, 249, 251, 0.88);
+      --z-fill: rgba(118, 118, 128, 0.09);
+      --z-fill-strong: rgba(118, 118, 128, 0.16);
+      --z-glass: rgba(245, 245, 247, 0.88);
       --z-card-glass: rgba(255, 255, 255, 0.94);
       --z-ink: #1d1d1f;
-      --z-ink-2: #5e5e63;
-      --z-ink-3: #76767b;
+      --z-ink-2: #6e6e73;
+      --z-ink-3: #86868b;
       --z-line: rgba(0, 0, 0, 0.06);
-      --z-line-strong: rgba(0, 0, 0, 0.12);
+      --z-line-strong: rgba(0, 0, 0, 0.10);
       --z-blue: #0071e3;
       --z-blue-deep: #0058b0;
-      --z-blue-soft: rgba(0, 113, 227, 0.11);
-      --z-blue-glow: rgba(0, 113, 227, 0.22);
+      --z-blue-soft: rgba(0, 113, 227, 0.10);
+      --z-blue-glow: rgba(0, 113, 227, 0.18);
       --z-lock-accent: #64d2ff;
       --z-green: #248a3d;
       --z-green-dot: #34c759;
       --z-amber: #ff9500;
       --z-amber-deep: #d95d00;
-      --z-amber-soft: rgba(255, 149, 0, 0.14);
-      --z-seg-shadow: 0 2px 7px rgba(0,0,0,0.09), 0 0 0 0.5px rgba(0,0,0,0.04);
+      --z-amber-soft: rgba(255, 149, 0, 0.12);
+      --z-seg-shadow: 0 1px 4px rgba(0,0,0,0.08), 0 0 0 0.5px rgba(0,0,0,0.03);
       --z-play-green: #01875f;
-      --z-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
-      --z-sheet-shadow: 0 24px 60px rgba(0, 0, 0, 0.24);
+      --z-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+      --z-sheet-shadow: 0 20px 50px rgba(0, 0, 0, 0.18);
     }
     [data-app-theme="dark"] {
       --z-bg: #000000;
@@ -844,8 +844,8 @@
   <script>
 
     const FREE_DAYS_LIMIT = 14;
-    const TL_START_HOUR = 8;
-    const TL_END_HOUR = 20;
+    const TL_START_HOUR = 0;
+    const TL_END_HOUR = 24;
     const TL_HOUR_PX = 46;
 
     const _nowInit = new Date();
@@ -1055,11 +1055,13 @@
       view: "app",              // app | lockscreen | appstore | playstore
       platform: "ios",          // ios | android
       theme: "light",           // light | dark
+      themePref: "light",       // light | dark | system (in-memory UI preference)
+      taskReminders: true,      // in-memory Settings toggle
       profile: "classic",       // classic | blossom | obsidian | sage
       themeSheetOpen: false,
       onboardingSeen: false,
       tab: "focus",             // focus | schedule | streaks | insights
-      focusMode: "clock",       // clock | timer
+      focusMode: "timer",       // clock | timer
       clockStyleIdx: 0,
       zen: false,
       running: false,
@@ -1229,8 +1231,7 @@
 
     function getActiveTask() {
       return state.tasks.find((t) => t.id === state.activeTaskId)
-        || state.tasks.find((t) => t.dateKey === state.selectedDateKey)
-        || state.tasks[0]
+        || state.tasks.find((t) => t.dateKey === TODAY_KEY)
         || null;
     }
 
@@ -1240,8 +1241,7 @@
         state.activeTaskName = current.name;
         return current;
       }
-      const nextTask = state.tasks.find((t) => t.dateKey === preferDateKey)
-        || state.tasks[0]
+      const nextTask = state.tasks.find((t) => t.dateKey === TODAY_KEY)
         || null;
       state.activeTaskId = nextTask ? nextTask.id : null;
       state.activeTaskName = nextTask ? nextTask.name : "No active task";
@@ -1483,7 +1483,7 @@
           bullets: [
             "Warm amber Activity ring pairs with a gentle breathing vector flame and streak count-up.",
             "7-day Apple Fitness–style mini-rings track each day's consistency at a glance.",
-            "Tap Complete Today's Goal (+15m) to trigger the spark celebration, Dynamic Island morph, and chime.",
+            "Tap Focus for Today's Goal to trigger the spark celebration, Dynamic Island morph, and chime.",
           ],
         },
         insights: {
@@ -1896,7 +1896,14 @@
       return `<div class="pointer-events-none absolute inset-0 overflow-visible">${rays}</div>`;
     }
 
-    function renderAppView() {
+    function getLast7Days() {
+        return [6, 5, 4, 3, 2, 1, 0].map((ago) => {
+          const d = new Date(); d.setDate(d.getDate() - ago);
+          return { label: "SMTWTFS"[d.getDay()], today: ago === 0, done: dayMins(d) >= state.dailyGoal };
+        });
+      }
+
+      function renderAppView() {
       const t = getLiveTimeParts();
       const styleObj = CLOCK_STYLES[state.clockStyleIdx];
       const goalPct = getGoalPct();
@@ -1911,115 +1918,75 @@
         const activeCat = getCat(activeTask?.categoryId);
         const timerRatio = getTimerDialRatio();
         const tRing = getRingCoords(timerRatio, focusRingR, 128, 128);
-        const activeNotes = activeTask?.notes || [];
-        const activeNotesCount = activeNotes.length;
         const escName = (s) => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;");
         const totM = Math.round(state.timerTargetSec / 60);
         const doneM = Math.floor(state.timerSessionSec / 60);
+        const inSession = state.running || state.timerSessionSec > 0;
 
         bodyHtml = `
-          <div id="focus-stage" class="flex-1 flex flex-col justify-between px-4 pt-3 pb-3 text-center view-enter relative">
-            <!-- Top Focus Controls -->
-            <div id="focus-top-controls" class="zen-chrome flex items-center justify-between gap-2 relative z-10">
-              <button type="button" id="btn-cycle-style" class="press-spring text-[12px] font-medium px-2.5 py-1.5 rounded-full cursor-pointer whitespace-nowrap" style="background: var(--z-fill); color: var(--z-ink-2);">${styleObj.label}</button>
-              <div class="inline-flex p-[3px] rounded-[10px]" style="background: var(--z-fill);">
-                <button type="button" data-fmode="clock" class="fmode-btn px-3 py-1 rounded-[7px] text-[12px] font-medium cursor-pointer transition-all" style="${state.focusMode === "clock" ? "background:var(--z-elev);box-shadow:var(--z-seg-shadow);color:var(--z-ink)" : "color:var(--z-ink-2)"}">Clock</button>
-                <button type="button" data-fmode="timer" class="fmode-btn px-3 py-1 rounded-[7px] text-[12px] font-medium cursor-pointer transition-all" style="${state.focusMode === "timer" ? "background:var(--z-elev);box-shadow:var(--z-seg-shadow);color:var(--z-ink)" : "color:var(--z-ink-2)"}">Timer</button>
-              </div>
-              <button type="button" id="btn-zen" class="press-spring text-[12px] font-medium px-2.5 py-1.5 rounded-full cursor-pointer whitespace-nowrap" style="background: var(--z-fill); color: var(--z-ink-2);">Zen</button>
+          <div id="focus-stage" class="flex-1 flex flex-col justify-between px-5 pt-4 pb-6 text-center view-enter relative">
+            <!-- Minimal Zen Icon Toggle -->
+            <div id="focus-top-controls" class="zen-chrome flex items-center justify-end relative z-10">
+              <button type="button" id="btn-zen" aria-label="Enter Zen mode" title="Zen mode" class="press-spring w-8 h-8 rounded-full inline-flex items-center justify-center cursor-pointer" style="background: var(--z-fill); color: var(--z-ink-2);">
+                <svg viewBox="0 0 18 18" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M6.5 2.5H3.5v3M11.5 2.5h3v3M6.5 15.5H3.5v-3M11.5 15.5h3v-3"/>
+                </svg>
+              </button>
             </div>
 
-            <!-- Centerpiece Precision Watch-Face Dial + Live Digits -->
-            <div class="my-auto flex flex-col items-center gap-4 py-1">
+            <!-- Centerpiece Task Name + Timer Dial + Primary Controls -->
+            <div class="my-auto flex flex-col items-center gap-6 py-2">
+              <button type="button" id="btn-pick-active-task" class="press-spring inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-[13px] font-semibold max-w-[240px] cursor-pointer" style="background:${activeTask ? "var(--z-elev)" : "var(--z-fill)"};color:${activeTask ? "var(--z-ink)" : "var(--z-ink-2)"};border:0.5px solid var(--z-line);box-shadow:var(--z-card-shadow);">
+                <span class="w-2 h-2 rounded-full shrink-0" style="background:${activeTask ? activeCat.color : "var(--z-ink-3)"};"></span>
+                <span class="truncate">${escName(activeTask?.name || "No active task")}</span>
+                <svg viewBox="0 0 12 12" class="w-3 h-3 shrink-0 opacity-60" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 4.5 6 7.5l3-3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </button>
+
               <div id="focus-hero-ring" class="relative flex items-center justify-center">
-                <svg id="focus-timer-svg" viewBox="0 0 256 256" class="w-[264px] h-[264px] relative z-10" fill="none" aria-label="Focus ring" style="touch-action:none;">
-                  <circle cx="128" cy="128" r="${focusRingR}" stroke="currentColor" stroke-opacity="0.09" stroke-width="${state.focusMode === "timer" ? 9 : 7}"/>
-                  ${state.focusMode === "timer" ? renderDialTicksSvg(128, 128) : ""}
+                <svg id="focus-timer-svg" viewBox="0 0 256 256" class="w-[268px] h-[268px] relative z-10" fill="none" aria-label="Focus ring" style="touch-action:none;">
+                  <circle cx="128" cy="128" r="${focusRingR}" stroke="currentColor" stroke-opacity="0.08" stroke-width="8"/>
+                  ${renderDialTicksSvg(128, 128)}
                   <circle id="focus-ring-arc" cx="128" cy="128" r="${focusRingR}"
-                    stroke="${state.focusMode === "timer" ? "var(--z-blue)" : (state.streakCompletedToday ? "var(--z-amber)" : "var(--z-blue)")}"
-                    stroke-width="${state.focusMode === "timer" ? 9 : 7}"
+                    stroke="var(--z-blue)"
+                    stroke-width="8"
                     stroke-linecap="round"
-                    stroke-dasharray="${(state.focusMode === "timer" ? tRing.circumference : focusRingC).toFixed(1)}"
-                    stroke-dashoffset="${(state.focusMode === "timer" ? tRing.offset : focusOffset).toFixed(1)}"
+                    stroke-dasharray="${tRing.circumference.toFixed(1)}"
+                    stroke-dashoffset="${tRing.offset.toFixed(1)}"
                     transform="rotate(-90 128 128)"
                     class="ring-arc"/>
-                  ${state.focusMode === "timer" ? `
-                    <circle id="focus-ring-hit" cx="128" cy="128" r="${focusRingR}" stroke="transparent" stroke-width="52" class="ring-scrub-hit"/>
-                    <g id="focus-knob-group" transform="rotate(${(timerRatio * 360).toFixed(2)} 128 128)" class="ring-knob-group">
-                      <circle cx="128" cy="${128 - focusRingR}" r="26" fill="transparent" class="ring-scrub-hit"/>
-                      <circle cx="128" cy="${128 - focusRingR}" r="14" fill="var(--z-blue)" fill-opacity="0.16" class="pointer-events-none"/>
-                      <circle id="focus-ring-knob" cx="128" cy="${128 - focusRingR}" r="9.5" fill="var(--z-elev)" stroke="var(--z-blue)" stroke-width="3.2" class="ring-knob-visual pointer-events-none"/>
-                      <circle cx="128" cy="${128 - focusRingR}" r="2.5" fill="var(--z-blue)" class="pointer-events-none"/>
-                    </g>
-                  ` : ""}
+                  <circle id="focus-ring-hit" cx="128" cy="128" r="${focusRingR}" stroke="transparent" stroke-width="52" class="ring-scrub-hit"/>
+                  <g id="focus-knob-group" transform="rotate(${(timerRatio * 360).toFixed(2)} 128 128)" class="ring-knob-group">
+                    <circle cx="128" cy="${128 - focusRingR}" r="26" fill="transparent" class="ring-scrub-hit"/>
+                    <circle cx="128" cy="${128 - focusRingR}" r="13" fill="var(--z-blue)" fill-opacity="0.14" class="pointer-events-none"/>
+                    <circle id="focus-ring-knob" cx="128" cy="${128 - focusRingR}" r="9" fill="var(--z-elev)" stroke="var(--z-blue)" stroke-width="3" class="ring-knob-visual pointer-events-none"/>
+                    <circle cx="128" cy="${128 - focusRingR}" r="2.2" fill="var(--z-blue)" class="pointer-events-none"/>
+                  </g>
                 </svg>
 
                 <div class="absolute inset-0 flex flex-col items-center justify-center px-10 space-y-1.5 pointer-events-none z-20">
-                  ${state.focusMode === "clock" ? `
-                    <div class="inline-flex items-center gap-1.5 text-[12px] font-medium" style="color: var(--z-green);">
-                      <span class="w-2 h-2 rounded-full dot-live" style="background: var(--z-green-dot);"></span>
-                      Awake
-                    </div>
-                    <div id="live-clock-readout" class="${styleObj.cls} tabular-nums whitespace-nowrap text-[42px] leading-none">
-                      <span>${t.hms}</span>
-                    </div>
-                    <p class="text-[12px] font-medium" style="color: var(--z-ink-2);">${t.period} · ${t.dateStr}</p>
-                  ` : `
-                    <button type="button" id="btn-pick-active-task" class="pointer-events-auto press-spring inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[12px] font-semibold max-w-[164px] cursor-pointer" style="background:${activeTask ? activeCat.soft : "var(--z-fill)"};color:${activeTask ? activeCat.color : "var(--z-ink-2)"};">
-                      <span class="w-2 h-2 rounded-full shrink-0" style="background:${activeTask ? activeCat.color : "var(--z-ink-3)"};"></span>
-                      <span class="truncate">${escName(activeTask?.name || "No active task")}</span>
-                      <svg viewBox="0 0 12 12" class="w-3 h-3 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 4.5 6 7.5l3-3" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                    </button>
-                    <div id="live-timer-readout" class="${styleObj.cls} tabular-nums whitespace-nowrap text-[34px] leading-none">${formatHMS(getActiveTimerSec())}</div>
-                    <p id="timer-sub-readout" class="text-[12px] font-medium tabular-nums" style="color: var(--z-ink-2);">${state.timerSessionSec > 0 ? `${doneM}m of ${totM}m` : `${totM} min · Rotate dial`}</p>
-                  `}
+                  <div id="live-timer-readout" class="clock-sf tabular-nums whitespace-nowrap text-[40px] font-semibold tracking-[-0.03em] leading-none" style="color: var(--z-ink);">${formatHMS(getActiveTimerSec())}</div>
+                  <p id="timer-sub-readout" class="text-[12px] font-medium tabular-nums" style="color: var(--z-ink-3);">${state.timerSessionSec > 0 ? `${doneM}m of ${totM}m` : `${totM} min`}</p>
                 </div>
               </div>
 
-              ${state.focusMode === "timer" && !state.zen ? `
-                <!-- iOS Clock-Style Controls Below the Dial -->
-                <div class="zen-chrome flex items-center justify-center gap-3 pt-0.5">
-                  <button type="button" id="btn-timer-reset" aria-label="Reset timer" title="Reset timer" class="press-spring w-11 h-11 rounded-full inline-flex items-center justify-center cursor-pointer shrink-0 ${state.timerSessionSec === 0 ? "opacity-45" : ""}" style="background: var(--z-fill); color: var(--z-ink); border: 0.5px solid var(--z-line);">
-                    <svg viewBox="0 0 16 16" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 8a5.5 5.5 0 1 0 1.6-3.9L2.5 5.7"/><path d="M2.5 2.5v3.2h3.2"/></svg>
-                  </button>
-                  <button type="button" id="btn-timer-toggle" class="press-spring min-w-[132px] h-11 px-6 rounded-full text-[15px] font-semibold cursor-pointer" style="background: ${state.running ? "var(--z-ink)" : "var(--z-blue)"}; color: ${state.running ? "var(--z-bg)" : "#ffffff"};">${state.running ? "Pause" : "Start"}</button>
-                  <button type="button" id="btn-open-note" class="press-spring h-11 px-4 rounded-full text-[13px] font-semibold cursor-pointer whitespace-nowrap" style="background: var(--z-blue-soft); color: var(--z-blue);">+ Note</button>
+              ${!state.zen ? `
+                <div class="zen-chrome flex items-center justify-center gap-3 pt-1">
+                  ${inSession ? `
+                    <button type="button" id="btn-timer-reset" aria-label="Reset timer" title="Reset timer" class="press-spring w-11 h-11 rounded-full inline-flex items-center justify-center cursor-pointer shrink-0" style="background: var(--z-elev); color: var(--z-ink); border: 0.5px solid var(--z-line); box-shadow: var(--z-card-shadow);">
+                      <svg viewBox="0 0 16 16" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 8a5.5 5.5 0 1 0 1.6-3.9L2.5 5.7"/><path d="M2.5 2.5v3.2h3.2"/></svg>
+                    </button>
+                  ` : ""}
+                  <button type="button" id="btn-timer-toggle" class="press-spring min-w-[144px] h-12 px-8 rounded-full text-[15px] font-semibold cursor-pointer" style="background: ${state.running ? "var(--z-ink)" : "var(--z-blue)"}; color: ${state.running ? "var(--z-bg)" : "#ffffff"}; box-shadow: var(--z-card-shadow);">${state.running ? "Pause" : "Start"}</button>
+                  ${inSession ? `
+                    <button type="button" id="btn-open-note" class="press-spring h-11 px-4 rounded-full text-[13px] font-semibold cursor-pointer whitespace-nowrap" style="background: var(--z-elev); color: var(--z-blue); border: 0.5px solid var(--z-line); box-shadow: var(--z-card-shadow);">+ Note</button>
+                  ` : ""}
                 </div>
               ` : ""}
             </div>
 
             ${state.zen ? `
               <button type="button" id="btn-zen-wake" class="mx-auto px-4 py-1.5 rounded-full text-[12px] font-medium cursor-pointer" style="background: var(--z-fill); color: var(--z-ink-2);">Tap to exit Zen</button>
-            ` : state.focusMode === "timer" ? `
-              <div class="zen-chrome space-y-2">
-                ${activeNotes.length > 0 ? `
-                  <div id="focus-notes-strip" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-                    ${activeNotes.slice().reverse().map((n) => {
-                      const nc = getCat(n.categoryId || activeTask?.categoryId);
-                      return `
-                        <button type="button" class="open-note-chip press-spring inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[12px] whitespace-nowrap shrink-0 cursor-pointer" style="background:${nc.soft};color:${nc.color};">
-                          <span class="w-1.5 h-1.5 rounded-full shrink-0" style="background:${nc.color};"></span>
-                          <span class="font-medium truncate max-w-[140px]">${escName(n.text)}</span>
-                          <span class="font-semibold tabular-nums">· ${n.mins}m</span>
-                        </button>
-                      `;
-                    }).join("")}
-                  </div>
-                ` : ""}
-                <div id="focus-up-next" class="z-card rounded-2xl px-3 py-2 flex items-center justify-between gap-2 text-[12px]">
-                  <button type="button" id="btn-bg-status" class="inline-flex items-center gap-1.5 font-medium truncate cursor-pointer" style="color: ${state.bgPermission === "granted" ? "var(--z-green)" : "var(--z-ink-2)"};">
-                    <span class="w-2 h-2 rounded-full shrink-0 ${state.bgPermission === "granted" && state.running ? "dot-live" : ""}" style="background:${state.bgPermission === "granted" ? "var(--z-green-dot)" : "var(--z-ink-3)"};"></span>
-                    <span class="truncate">${state.bgPermission === "granted" ? "Background Live · View" : "Run in background"}</span>
-                  </button>
-                  <button type="button" id="btn-dock-notes" class="press-spring font-semibold shrink-0 cursor-pointer tabular-nums" style="color: var(--z-blue);">Notes (${activeNotesCount})</button>
-                </div>
-              </div>
-            ` : `
-              <div id="focus-up-next" class="zen-chrome z-card rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-[12px]">
-                <span class="truncate" style="color: var(--z-ink-2);">Up next · <strong style="color: var(--z-ink);">${escName(activeTask?.name || "No active task")}</strong></span>
-                <span class="tabular-nums shrink-0 font-semibold" style="color: ${state.streakCompletedToday ? "var(--z-amber-deep)" : "var(--z-blue)"};">${state.todayMinutes}m / ${state.dailyGoal}m</span>
-              </div>
-            `}
+            ` : `<div class="h-4"></div>`}
           </div>
         `;
       } else if (state.tab === "schedule") {
@@ -2112,13 +2079,12 @@
 
               <div class="grid grid-cols-7 gap-0.5 text-center mt-0.5">
                 ${gridCells.map((cell) => `
-                  <button type="button"
+                    <button type="button"
                     data-cal-date="${cell.key}"
                     data-cal-offset="${cell.off}"
-                    class="cal-day-cell flex flex-col items-center justify-center py-1 cursor-pointer ${state.calGridExpanded && cell.locked ? "locked-day" : ""}"
+                    class="cal-day-cell flex flex-col items-center justify-center py-1 cursor-pointer ${state.calGridExpanded && cell.locked ? "opacity-55" : ""}"
                     style="min-height: ${state.calGridExpanded ? "38px" : "42px"}; ${cell.isSelected ? "background:var(--z-blue);color:#ffffff;opacity:1;" : (cell.isPast ? "color:var(--z-ink-3);" : "color:var(--z-ink);")}"
                     aria-label="${formatShortDate(cell.key)}${cell.locked ? " (Pro)" : ""}">
-                    ${state.calGridExpanded && cell.locked ? `<span class="absolute top-0.5 right-0.5" style="color:${cell.isSelected ? "#ffffff" : "var(--z-amber-deep)"};">${lockSvg("w-3 h-3")}</span>` : ""}
                     <span class="text-[13px] font-semibold tabular-nums leading-none" style="${!cell.isSelected && cell.isToday ? "color:var(--z-blue);" : ""}">${cell.dayNum}</span>
                     <span class="flex items-center gap-0.5 mt-1 h-1.5">
                       ${cell.catDots.map((cid, idx) => `<span class="w-1.5 h-1.5 rounded-full" style="background:${cell.isSelected ? (idx === 0 ? "#ffffff" : "rgba(255,255,255,0.72)") : getCat(cid).color};"></span>`).join("")}
@@ -2183,7 +2149,7 @@
                   }).join("")}
 
                   ${showNowLine ? `
-                    <div class="absolute left-[46px] right-1 flex items-center pointer-events-none z-20" style="top:${nowLineTop}px;transform:translateY(-50%);">
+                    <div id="now-line" class="absolute left-[46px] right-1 flex items-center pointer-events-none z-20" style="top:${nowLineTop}px;transform:translateY(-50%);">
                       <span class="w-2.5 h-2.5 rounded-full shrink-0 -ml-1" style="background:#ff3b30;"></span>
                       <span class="flex-1 h-[2px]" style="background:#ff3b30;"></span>
                     </div>
@@ -2216,11 +2182,7 @@
                           </div>
                         </div>
                         <div class="flex items-center gap-1 shrink-0">
-                          ${totalCols === 1 ? `
-                            <button type="button" data-delete-task="${task.id}" class="delete-task-btn press-spring w-6 h-6 rounded-full flex items-center justify-center shrink-0 cursor-pointer" style="background:var(--z-elev);color:var(--z-ink-3);" aria-label="Remove ${esc(task.name)}" title="Remove task">
-                              ${trashSvg("w-3 h-3")}
-                            </button>
-                          ` : ""}
+                          <button type="button" data-delete-task="${task.id}" aria-label="Delete task" class="delete-task-btn w-8 h-8 rounded-full flex items-center justify-center shrink-0 cursor-pointer" style="background:var(--z-elev);color:var(--z-ink-2);">${trashSvg("w-3.5 h-3.5")}</button>
                           <button type="button" data-start-task="${task.id}" class="start-task-btn press-spring w-6 h-6 rounded-full flex items-center justify-center shrink-0 cursor-pointer" style="background:var(--z-elev);color:${cat.color};" aria-label="Start ${esc(task.name)}">
                             <svg viewBox="0 0 12 12" class="w-2.5 h-2.5 ml-0.5" fill="currentColor" aria-hidden="true"><path d="M2.5 1.6v8.8L10 6 2.5 1.6Z"/></svg>
                           </button>
@@ -2239,27 +2201,19 @@
         const sOff = sC * (1 - goalPct);
         const miniR = 11.5;
         const miniC = 2 * Math.PI * miniR;
-        const weekChain = [
-          { d: "M", done: true },
-          { d: "T", done: true },
-          { d: "W", done: true },
-          { d: "T", done: true },
-          { d: "F", done: true },
-          { d: "S", done: true },
-          { d: "S", done: state.streakCompletedToday, today: true },
-        ];
+        const weekChain = getLast7Days().map((item) => ({ d: item.label, done: item.done, today: item.today }));
         bodyHtml = `
-          <div class="flex-1 z-scroll px-4 pt-3 pb-4 space-y-3.5 view-enter">
+          <div class="flex-1 z-scroll px-4 pt-3 pb-4 space-y-4 view-enter">
             <div class="flex items-baseline justify-between gap-2 px-0.5">
               <div>
                 <p class="text-[12px] font-medium" style="color: var(--z-ink-2);">Activity</p>
-                <h2 class="text-[28px] font-bold leading-tight tracking-[-0.03em]">Streaks</h2>
+                <h2 class="text-[30px] font-bold leading-tight tracking-[-0.03em]">Streaks</h2>
               </div>
               <span class="text-[13px] font-medium tabular-nums" style="color: var(--z-ink-2);">Best ${state.bestStreak}d</span>
             </div>
 
             <!-- Hero Activity Ring Card -->
-            <div id="streak-hero-card" class="z-card rounded-[22px] p-4 space-y-4 relative overflow-hidden">
+            <div id="streak-hero-card" class="z-card rounded-[22px] p-5 space-y-4 relative overflow-hidden">
               <div class="flex items-center gap-4 relative">
                 <div class="relative w-[92px] h-[92px] shrink-0 flex items-center justify-center">
                   ${renderSparkBurst()}
@@ -2282,8 +2236,8 @@
                 </div>
               </div>
 
-              <button type="button" id="btn-complete-streak" class="press-spring w-full py-2.5 rounded-[14px] text-[14px] font-semibold text-white cursor-pointer" style="background: var(--z-amber-deep);">
-                ${state.streakCompletedToday ? "Replay Streak Celebration" : "Complete Today's Goal (+15m)"}
+              <button type="button" id="btn-complete-streak" class="press-spring w-full py-2.5 rounded-full text-[14px] font-semibold text-white cursor-pointer" style="background: var(--z-amber-deep);">
+                ${state.streakCompletedToday ? "Replay Streak Celebration" : "Focus for Today's Goal"}
               </button>
             </div>
 
@@ -2291,7 +2245,7 @@
             <div id="streak-week-card" class="z-card rounded-[22px] p-4 space-y-3">
               <div class="flex items-center justify-between text-[12px]">
                 <span class="font-semibold">This Week</span>
-                <span class="tabular-nums font-medium" style="color: var(--z-ink-2);">${state.streakCompletedToday ? 7 : 6} of 7 days</span>
+                <span class="tabular-nums font-medium" style="color: var(--z-ink-2);">${weekChain.filter((x) => x.done).length} of 7 days</span>
               </div>
               <div class="grid grid-cols-7 gap-1 text-center">
                 ${weekChain.map((item) => {
@@ -2315,28 +2269,11 @@
               </div>
             </div>
 
-            <!-- Daily Goal Picker -->
-            <div id="streak-goal-picker" class="z-card rounded-[22px] p-4 space-y-2.5">
-              <div class="flex items-center justify-between text-[12px]">
-                <span class="font-semibold">Daily Focus Target</span>
-                <span class="tabular-nums font-medium" style="color: var(--z-amber-deep);">${state.dailyGoal} min</span>
-              </div>
-              <div class="grid grid-cols-4 p-1 rounded-xl gap-1" style="background: var(--z-fill);">
-                ${[30, 45, 60, 90].map((g) => `
-                  <button type="button" data-goal="${g}" class="goal-btn py-1.5 rounded-lg text-[12px] font-semibold cursor-pointer transition-all tabular-nums" style="${
-                    state.dailyGoal === g
-                      ? "background: var(--z-elev); box-shadow: var(--z-seg-shadow); color: var(--z-ink);"
-                      : "color: var(--z-ink-2);"
-                  }">${g}m</button>
-                `).join("")}
-              </div>
-            </div>
-
             <!-- Milestones Grid -->
             <div class="grid grid-cols-3 gap-2">
               ${[
-                { title: "3 Days", sub: "Unlocked", unlocked: state.streakDays >= 3, pct: Math.min(100, Math.round((state.streakDays / 3) * 100)) },
-                { title: "7 Days", sub: "Unlocked", unlocked: state.streakDays >= 7, pct: Math.min(100, Math.round((state.streakDays / 7) * 100)) },
+                { title: "3 Days", sub: state.streakDays >= 3 ? "Unlocked" : "Locked", unlocked: state.streakDays >= 3, pct: Math.min(100, Math.round((state.streakDays / 3) * 100)) },
+                { title: "7 Days", sub: state.streakDays >= 7 ? "Unlocked" : "Locked", unlocked: state.streakDays >= 7, pct: Math.min(100, Math.round((state.streakDays / 7) * 100)) },
                 { title: "14 Days", sub: `${Math.min(14, state.streakDays)} of 14`, unlocked: state.streakDays >= 14, pct: Math.min(100, Math.round((state.streakDays / 14) * 100)) },
               ].map((m) => `
                 <div class="z-card rounded-[18px] p-3 text-center space-y-1.5">
@@ -2398,15 +2335,11 @@
               `).join("")}
             </div>
 
-            <!-- KPI 2-Column Grid -->
-            <div class="grid grid-cols-2 gap-2.5">
+            <!-- Total Focus -->
+            <div>
               <div class="z-card rounded-[20px] p-3.5">
                 <p class="text-[12px]" style="color: var(--z-ink-2);">Total Focus</p>
                 <p class="text-[21px] font-bold tracking-[-0.02em] tabular-nums mt-0.5">${formatMinsHuman(m.totalMins)}</p>
-              </div>
-              <div class="z-card rounded-[20px] p-3.5">
-                <p class="text-[12px]" style="color: var(--z-ink-2);">Notes Logged</p>
-                <p id="insights-sessions-count" class="text-[21px] font-bold tracking-[-0.02em] tabular-nums mt-0.5">${m.totalNotes}</p>
               </div>
             </div>
 
@@ -2467,14 +2400,10 @@
             <!-- Breakdown Card: By Task (normal task-wise + notes) | By Category -->
             <div id="insights-breakdown" class="z-card rounded-[22px] p-4 space-y-3">
               <div class="flex items-center justify-between gap-2 text-[12px]">
-                <div id="insights-list-seg" class="inline-flex p-[2px] rounded-lg" style="background: var(--z-fill);">
-                  <button type="button" data-lmode="tasks" class="lmode-btn px-2.5 py-1 rounded-md text-[12px] font-semibold cursor-pointer" style="${state.insightsListMode === "tasks" ? "background:var(--z-elev);box-shadow:var(--z-seg-shadow);color:var(--z-ink)" : "color:var(--z-ink-2)"}">By Task</button>
-                  <button type="button" data-lmode="categories" class="lmode-btn px-2.5 py-1 rounded-md text-[12px] font-semibold cursor-pointer" style="${state.insightsListMode === "categories" ? "background:var(--z-elev);box-shadow:var(--z-seg-shadow);color:var(--z-ink)" : "color:var(--z-ink-2)"}">By Category</button>
-                </div>
                 <button type="button" id="btn-export-pdf" class="press-spring font-semibold cursor-pointer whitespace-nowrap" style="color: var(--z-blue);">Export</button>
               </div>
 
-              ${state.insightsListMode === "tasks" ? `
+              ${true ? `
                 <div class="space-y-3">
                   ${m.tasks.slice(0, 5).map((item, i) => {
                     const cat = getCat(item.categoryId);
@@ -2534,31 +2463,18 @@
       }
 
       return `
-        <!-- Decluttered Mobile Top Header -->
-        <div class="zen-chrome shrink-0 h-11 px-3.5 flex items-center justify-between gap-2 border-b z-glass" style="border-color: var(--z-line); border-bottom-width: 0.5px;">
-          <div class="flex items-center gap-1.5 font-semibold text-[15px] tracking-[-0.02em] shrink-0">
-            ${logoSvg(20)}
+        <!-- Minimal Top Header: Logo + Settings -->
+        <div class="zen-chrome shrink-0 h-12 px-4 flex items-center justify-between gap-2 border-b z-glass" style="border-color: var(--z-line); border-bottom-width: 0.5px;">
+          <div class="flex items-center gap-2 font-semibold text-[16px] tracking-[-0.02em] shrink-0">
+            ${logoSvg(22)}
             <span>Zoned</span>
           </div>
-          <div class="flex items-center gap-1.5 shrink-0">
-            <button type="button" id="phone-theme-btn" class="press-spring inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[12px] font-medium cursor-pointer whitespace-nowrap shrink-0" style="background: var(--z-fill); color: var(--z-ink);" aria-label="Open appearance themes">
-              <span class="inline-flex items-center shrink-0">
-                <span class="w-2.5 h-2.5 rounded-full border border-black/15" style="background: ${getProfileDef().lightAccent};"></span>
-                <span class="w-2.5 h-2.5 rounded-full -ml-1 border border-white/30" style="background: ${getProfileDef().darkBg};"></span>
-              </span>
-              <span>${getProfileDef().label}</span>
-            </button>
-            <button type="button" id="phone-streak-pill" class="press-spring inline-flex items-center gap-1 px-2 py-1 rounded-full text-[12px] font-semibold tabular-nums cursor-pointer whitespace-nowrap shrink-0 ${state.celebratingStreak ? "pill-pop" : ""}" style="background: var(--z-amber-soft); color: var(--z-amber-deep);" aria-label="Open streaks">
-              ${flameSvg("w-3 h-3", "currentColor")}
-              <span>${state.streakDays}d</span>
-            </button>
-            <button type="button" id="phone-guide-btn" class="press-spring w-7 h-7 rounded-full flex items-center justify-center cursor-pointer" style="background: var(--z-fill); color: var(--z-ink-2);" aria-label="Open guided tour">
-              <svg viewBox="0 0 16 16" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
-                <circle cx="8" cy="8" r="6"/>
-                <path d="M6.4 6.2a1.7 1.7 0 1 1 2.7 1.4c-.7.4-1.1.7-1.1 1.4M8 11.4v.1" stroke-linecap="round"/>
-              </svg>
-            </button>
-          </div>
+          <button type="button" id="phone-theme-btn" class="press-spring w-8 h-8 rounded-full inline-flex items-center justify-center cursor-pointer shrink-0" style="background: var(--z-fill); color: var(--z-ink-2);" aria-label="Open settings" title="Settings">
+            <svg viewBox="0 0 20 20" class="w-[17px] h-[17px]" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="10" cy="10" r="2.7"/>
+              <path d="M10 2.5v1.6M10 15.9v1.6M2.5 10h1.6M15.9 10h1.6M4.7 4.7l1.1 1.1M14.2 14.2l1.1 1.1M15.3 4.7l-1.1 1.1M5.8 14.2l-1.1 1.1"/>
+            </svg>
+          </button>
         </div>
 
         ${bodyHtml}
@@ -3494,8 +3410,8 @@
               ${state.composerType === "time" && state.composerRemind ? `
                 <div class="px-4 py-3 flex items-center justify-between gap-3" style="border-top: 0.5px solid var(--z-line);">
                   <span class="text-[13px]" style="color: var(--z-ink-2);">Notify</span>
-                  <div class="grid grid-cols-3 gap-0.5 p-0.5 rounded-[9px]" style="background: var(--z-fill);">
-                    ${[5, 10, 15].map((m) => `
+                  <div class="grid grid-cols-4 gap-0.5 p-0.5 rounded-[9px]" style="background: var(--z-fill);">
+                    ${[1, 5, 10, 15].map((m) => `
                       <button type="button" data-cremind="${m}" class="cremind-btn px-3 py-1 rounded-[7px] text-[12px] cursor-pointer tabular-nums transition-all" style="${state.composerRemindMin === m ? "background:var(--z-elev);box-shadow:var(--z-seg-shadow);color:var(--z-ink);font-weight:600;" : "color:var(--z-ink-2);font-weight:500;"}">${m}m</button>
                     `).join("")}
                   </div>
@@ -3545,7 +3461,9 @@
                   }).join("")}
                 </div>
               </div>
-              ${isEditing
+              ${step < 3
+                ? `<button type="button" onclick="document.getElementById('btn-step-next').click()" class="w-14 text-right text-[15px] font-semibold cursor-pointer py-1 press-spring" style="color: var(--z-blue);">Next</button>`
+                : isEditing
                 ? `<button type="button" id="btn-header-save" class="w-14 text-right text-[15px] font-semibold cursor-pointer py-1 press-spring" style="color: var(--z-blue);">Save</button>`
                 : `<div class="w-14 shrink-0"></div>`
               }
@@ -3603,7 +3521,8 @@
         const title = (state.composerTitleDraft || "").trim();
 
         if (isEditing) {
-          const target = state.tasks.find((t) => t.id === state.editingTaskId);
+          let target = state.tasks.find((t) => t.id === state.editingTaskId);
+            if (target && (state.composerType === "timer" ? false : target.startMin !== state.composerStartMin || target.dateKey !== state.selectedDateKey)) target = keepRecord(target);
           if (target) {
             target.name = title;
             target.categoryId = state.composerCategory;
@@ -3887,13 +3806,11 @@
         mount.innerHTML = "";
         return;
       }
-      syncActiveTaskState(state.selectedDateKey);
+      syncActiveTaskState(TODAY_KEY);
       const esc = (s) => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;");
-      const scope = state.taskPickerScope === "all" ? "all" : "day";
-      const dayLabel = state.selectedDateKey === TODAY_KEY ? "Today" : formatShortDate(state.selectedDateKey);
-      const dayTasks = state.tasks.filter((tk) => tk.dateKey === state.selectedDateKey);
-      const visibleTasks = scope === "all" ? state.tasks : dayTasks;
-
+      const scope = "day";
+      const dayLabel = "Today";
+      const visibleTasks = state.tasks.filter((tk) => tk.dateKey === TODAY_KEY && !tk.done && !tk.completed);
       mount.classList.remove("hidden");
       mount.innerHTML = `
         <div id="tp-backdrop" class="absolute inset-0 bg-black/42 backdrop-enter flex items-end justify-center p-2.5" style="backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);">
@@ -3902,10 +3819,6 @@
             <div class="flex items-center justify-between">
               <span class="text-[15px] font-semibold">Switch Focus Task</span>
               <button type="button" id="tp-close" class="text-[13px] font-medium cursor-pointer" style="color: var(--z-blue);">Done</button>
-            </div>
-            <div class="grid grid-cols-2 p-[3px] rounded-[10px]" style="background: var(--z-fill);">
-              <button type="button" data-tp-scope="day" class="tp-scope-btn py-1 rounded-[7px] text-[12px] font-semibold cursor-pointer transition-all" style="${scope === "day" ? "background:var(--z-elev);box-shadow:var(--z-seg-shadow);color:var(--z-ink);" : "color:var(--z-ink-2);"}">${esc(dayLabel)} (${dayTasks.length})</button>
-              <button type="button" data-tp-scope="all" class="tp-scope-btn py-1 rounded-[7px] text-[12px] font-semibold cursor-pointer transition-all" style="${scope === "all" ? "background:var(--z-elev);box-shadow:var(--z-seg-shadow);color:var(--z-ink);" : "color:var(--z-ink-2);"}">All Days (${state.tasks.length})</button>
             </div>
             <div class="z-scroll space-y-1.5">
               ${visibleTasks.length === 0 ? `
@@ -4301,113 +4214,109 @@
       const chassis = document.getElementById("phone-chassis");
       if (chassis) chassis.style.transform = "none";
 
-      const p = getProfileDef();
-      const modeName = state.theme === "dark" ? p.darkName : p.lightName;
+      const modePref = state.themePref || state.theme || "light";
 
       mount.classList.remove("hidden");
       mount.innerHTML = `
-        <div id="theme-backdrop" class="absolute inset-0 bg-black/42 backdrop-enter flex items-end justify-center p-2.5" style="backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);">
-          <div class="w-full rounded-[28px] p-4 pt-2.5 space-y-3.5 sheet-enter border max-h-[84%] flex flex-col" style="background: var(--z-elev); border-color: var(--z-line); box-shadow: var(--z-sheet-shadow); color: var(--z-ink);">
+        <div id="theme-backdrop" class="absolute inset-0 bg-black/40 backdrop-enter flex items-end justify-center p-2.5" style="backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);">
+          <div class="w-full rounded-[28px] p-5 pt-2.5 space-y-4 sheet-enter border max-h-[86%] flex flex-col overflow-y-auto z-scroll" style="background: var(--z-elev); border-color: var(--z-line); box-shadow: var(--z-sheet-shadow); color: var(--z-ink);">
             <div class="w-9 h-1 rounded-full mx-auto opacity-25 shrink-0" style="background: var(--z-ink);"></div>
 
             <div class="flex items-center justify-between gap-2 shrink-0">
-              <div class="min-w-0">
-                <p class="text-[16px] font-semibold leading-tight">Appearance</p>
-                <p class="text-[12px] truncate" style="color: var(--z-ink-2);">${p.label} · ${modeName}</p>
-              </div>
-              <button type="button" id="theme-sheet-done" class="press-spring px-3 py-1 rounded-full text-[13px] font-semibold text-white cursor-pointer shrink-0" style="background: var(--z-blue);">Done</button>
+              <p class="text-[20px] font-bold tracking-[-0.02em]">Settings</p>
+              <button type="button" id="theme-sheet-done" class="press-spring px-3.5 py-1 rounded-full text-[13px] font-semibold text-white cursor-pointer shrink-0" style="background: var(--z-blue);">Done</button>
             </div>
 
-            <!-- Profile-Specific Light / Dark Switcher -->
-            <div class="space-y-1.5 shrink-0">
-              <p class="text-[12px] font-semibold" style="color: var(--z-ink-2);">Lighting for ${p.label}</p>
-              <div class="grid grid-cols-2 p-1 rounded-xl gap-1" style="background: var(--z-fill);">
-                <button type="button" data-ts-mode="light" class="ts-mode-btn flex flex-col items-center justify-center py-2 px-2 rounded-lg cursor-pointer transition-all" style="${
-                  state.theme === "light"
-                    ? "background: var(--z-elev); box-shadow: var(--z-seg-shadow); color: var(--z-ink);"
-                    : "color: var(--z-ink-2);"
-                }">
-                  <span class="inline-flex items-center gap-1.5 text-[12px] font-semibold">
-                    <svg viewBox="0 0 16 16" class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="8" cy="8" r="2.8"/><path d="M8 1.8v1.4M8 12.8v1.4M1.8 8h1.4M12.8 8h1.4M3.6 3.6l1 1M11.4 11.4l1 1M12.4 3.6l-1 1M4.6 11.4l-1 1" stroke-linecap="round"/></svg>
-                    <span>Light</span>
-                  </span>
-                  <span class="text-[12px] truncate max-w-full" style="color: var(--z-ink-3);">${p.lightName}</span>
-                </button>
-                <button type="button" data-ts-mode="dark" class="ts-mode-btn flex flex-col items-center justify-center py-2 px-2 rounded-lg cursor-pointer transition-all" style="${
-                  state.theme === "dark"
-                    ? "background: var(--z-elev); box-shadow: var(--z-seg-shadow); color: var(--z-ink);"
-                    : "color: var(--z-ink-2);"
-                }">
-                  <span class="inline-flex items-center gap-1.5 text-[12px] font-semibold">
-                    <svg viewBox="0 0 16 16" class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12.8 9.8A5.2 5.2 0 0 1 6.2 3.2a5.2 5.2 0 1 0 6.6 6.6Z" stroke-linejoin="round"/></svg>
-                    <span>Dark</span>
-                  </span>
-                  <span class="text-[12px] truncate max-w-full" style="color: var(--z-ink-3);">${p.darkName}</span>
-                </button>
+            <!-- Light / Dark / System -->
+            <div class="space-y-2 shrink-0">
+              <p class="text-[12px] font-medium" style="color: var(--z-ink-2);">Appearance</p>
+              <div class="grid grid-cols-3 p-1 rounded-xl gap-1" style="background: var(--z-fill);">
+                ${[
+                  { id: "light", label: "Light" },
+                  { id: "dark", label: "Dark" },
+                  { id: "system", label: "System" },
+                ].map((opt) => `
+                  <button type="button" data-ts-mode="${opt.id}" class="ts-mode-btn py-1.5 rounded-lg text-[12px] font-semibold cursor-pointer transition-all" style="${
+                    modePref === opt.id
+                      ? "background: var(--z-elev); box-shadow: var(--z-seg-shadow); color: var(--z-ink);"
+                      : "color: var(--z-ink-2);"
+                  }">${opt.label}</button>
+                `).join("")}
               </div>
             </div>
 
-            <!-- 2x2 Color Profile Cards -->
-            <div class="space-y-1.5 shrink-0">
-              <p class="text-[12px] font-semibold" style="color: var(--z-ink-2);">Color Profile</p>
-              <div class="grid grid-cols-2 gap-2">
+            <!-- Small Color Dots -->
+            <div class="flex items-center justify-between gap-3 py-1 shrink-0">
+              <span class="text-[13px] font-medium">Accent</span>
+              <div class="flex items-center gap-2.5">
                 ${PROFILE_LIST.map((pid) => {
                   const item = PROFILE_DEFS[pid];
                   const active = state.profile === pid;
+                  const dotColor = state.theme === "dark" ? item.darkAccent : item.lightAccent;
                   return `
-                    <button type="button" data-ts-profile="${item.id}" class="ts-profile-btn press-spring text-left rounded-2xl p-3 space-y-2 cursor-pointer transition-all" style="${
-                      active
-                        ? "border: 1.5px solid var(--z-blue); background: var(--z-blue-soft);"
-                        : "border: 1px solid var(--z-line); background: var(--z-bg);"
-                    }">
-                      <div class="flex items-center justify-between gap-2">
-                        <div class="flex items-center">
-                          <span class="w-6 h-6 rounded-full flex items-center justify-center border border-black/10" style="background: ${item.lightBg};">
-                            <span class="w-2.5 h-2.5 rounded-full" style="background: ${item.lightAccent};"></span>
-                          </span>
-                          <span class="w-6 h-6 rounded-full -ml-1.5 flex items-center justify-center border border-white/20" style="background: ${item.darkBg};">
-                            <span class="w-2.5 h-2.5 rounded-full" style="background: ${item.darkAccent};"></span>
-                          </span>
-                        </div>
-                        ${active ? `<span class="w-5 h-5 rounded-full flex items-center justify-center text-white shrink-0" style="background: var(--z-blue);">${checkSvg("w-3 h-3")}</span>` : ""}
-                      </div>
-                      <div class="min-w-0">
-                        <p class="text-[13px] font-semibold leading-tight" style="color: var(--z-ink);">${item.label}</p>
-                        <p class="text-[12px] truncate" style="color: var(--z-ink-2);">${item.tagline}</p>
-                      </div>
-                    </button>
+                    <button type="button" data-ts-profile="${item.id}" aria-label="${item.label}" title="${item.label}" class="ts-profile-btn press-spring w-7 h-7 rounded-full cursor-pointer transition-all flex items-center justify-center" style="background:${dotColor};box-shadow:${active ? "0 0 0 2.5px var(--z-elev), 0 0 0 4px " + dotColor : "inset 0 0 0 1px rgba(0,0,0,0.10)"};"></button>
                   `;
                 }).join("")}
               </div>
             </div>
 
-            <div class="grid grid-cols-2 gap-2 pt-2 border-t shrink-0" style="border-color: var(--z-line);">
-              <button type="button" id="ts-replay-intro" class="press-spring py-2 rounded-xl text-[12px] font-semibold cursor-pointer" style="background: var(--z-bg); color: var(--z-ink); border: 1px solid var(--z-line);">Replay Intro</button>
-              <button type="button" id="ts-test-alert" class="press-spring py-2 rounded-xl text-[12px] font-semibold cursor-pointer" style="background: var(--z-blue-soft); color: var(--z-blue);">Test 10m Alert</button>
+            <!-- Daily Target (moved from Streaks) -->
+            <div class="space-y-2 pt-2 border-t shrink-0" style="border-color: var(--z-line);">
+              <div class="flex items-center justify-between text-[13px]">
+                <span class="font-medium">Daily Target</span>
+                <span class="tabular-nums font-medium" style="color: var(--z-ink-2);">${state.dailyGoal} min</span>
+              </div>
+              <div class="grid grid-cols-5 p-1 rounded-xl gap-1" style="background: var(--z-fill);">
+                ${[15, 30, 45, 60, 90].map((g) => `
+                  <button type="button" data-goal="${g}" class="goal-btn py-1.5 rounded-lg text-[12px] font-semibold cursor-pointer transition-all tabular-nums" style="${
+                    state.dailyGoal === g
+                      ? "background: var(--z-elev); box-shadow: var(--z-seg-shadow); color: var(--z-ink);"
+                      : "color: var(--z-ink-2);"
+                  }">${g}m</button>
+                `).join("")}
+              </div>
             </div>
+
+            <!-- Background Option & Task Reminders -->
+            <div class="rounded-2xl overflow-hidden border divide-y shrink-0" style="background: var(--z-bg); border-color: var(--z-line); --tw-divide-opacity: 1;">
+              <button type="button" id="ts-bg-option" class="w-full px-4 py-3 flex items-center justify-between gap-3 text-left cursor-pointer">
+                <span class="text-[13px] font-medium">Background Timer</span>
+                <span class="text-[12px] font-medium" style="color: ${state.bgPermission === "granted" ? "var(--z-green)" : "var(--z-ink-2)"};">${state.bgPermission === "granted" ? "On" : "Enable"}</span>
+              </button>
+              <div class="w-full px-4 py-3 flex items-center justify-between gap-3" style="border-top: 0.5px solid var(--z-line);">
+                <span class="text-[13px] font-medium">Task Reminders</span>
+                <button type="button" id="ts-reminders-toggle" class="ios-switch cursor-pointer shrink-0" data-on="${state.taskReminders}" style="background: ${state.taskReminders ? "var(--z-green-dot)" : "var(--z-fill-strong)"};" aria-label="Toggle task reminders"></button>
+              </div>
+            </div>
+
+            <button type="button" id="ts-replay-intro" class="press-spring w-full py-2.5 rounded-full text-[13px] font-semibold cursor-pointer shrink-0" style="background: var(--z-fill); color: var(--z-ink);">Replay Intro</button>
           </div>
         </div>
       `;
 
+      const bgOptionBtn = document.getElementById("ts-bg-option");
+      if (bgOptionBtn) bgOptionBtn.onclick = () => {
+        state.themeSheetOpen = false;
+        renderThemeSheet();
+        if (state.bgPermission === "granted") {
+          state.liveTimerNotifOpen = true;
+          renderLiveTimerNotif();
+        } else {
+          state.bgPermSheetOpen = true;
+          renderBgPermSheet();
+        }
+      };
+      const remToggle = document.getElementById("ts-reminders-toggle");
+      if (remToggle) remToggle.onclick = () => {
+        state.taskReminders = !state.taskReminders;
+        renderThemeSheet();
+      };
       const replayIntroBtn = document.getElementById("ts-replay-intro");
       if (replayIntroBtn) replayIntroBtn.onclick = () => {
         state.themeSheetOpen = false;
         state.onboardingSlide = 0;
         state.onboardingOpen = true;
         render();
-      };
-      const testAlertBtn = document.getElementById("ts-test-alert");
-      if (testAlertBtn) testAlertBtn.onclick = () => {
-        state.themeSheetOpen = false;
-        renderThemeSheet();
-        const banner = document.getElementById("os-notif-banner");
-        if (banner) banner.classList.remove("hidden");
-        playChime("alert");
-        if (window.ZonedNative) {
-          try {
-            window.ZonedNative.triggerAlert("Zoned Alert · System Architecture", "Starts in 10 min · Ready to focus", getProfileAccent());
-          } catch {}
-        }
       };
 
       document.getElementById("theme-backdrop").onclick = (e) => {
@@ -4422,15 +4331,27 @@
       };
       document.querySelectorAll(".ts-mode-btn").forEach((btn) => {
         btn.onclick = () => {
-          state.theme = btn.getAttribute("data-ts-mode");
+          const mode = btn.getAttribute("data-ts-mode");
+          state.themePref = mode;
+          if (mode === "system") {
+            const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+            state.theme = prefersDark ? "dark" : "light";
+          } else {
+            state.theme = mode;
+          }
           render();
         };
       });
       document.querySelectorAll(".ts-profile-btn").forEach((btn) => {
         btn.onclick = () => {
           state.profile = btn.getAttribute("data-ts-profile");
-          const chosen = getProfileDef();
-          showPhoneToast(`${chosen.label} · ${state.theme === "dark" ? chosen.darkName : chosen.lightName}`);
+          render();
+        };
+      });
+      document.querySelectorAll("#theme-sheet-mount .goal-btn").forEach((btn) => {
+        btn.onclick = () => {
+          state.dailyGoal = Number(btn.getAttribute("data-goal"));
+          state.streakCompletedToday = state.todayMinutes >= state.dailyGoal;
           render();
         };
       });
@@ -4455,6 +4376,73 @@
       }
       render();
     }
+
+    // Full-screen Zen: flip clock, tap for controls, double tap to exit
+    const zfs = { real: false, analog: false, key: "", tap: 0, until: 0 };
+    try { zfs.analog = localStorage.getItem("zoned_analog") === "1"; } catch {}
+    function zenHalf(v, top, size) {
+      return `<div style="position:absolute;left:0;right:0;height:50%;${top ? "top:0;border-radius:3vmin 3vmin 0 0;border-bottom:1px solid #000" : "bottom:0;border-radius:0 0 3vmin 3vmin;border-top:1px solid #000"};overflow:hidden;background:#1c1c1e;backface-visibility:hidden"><div style="position:absolute;left:0;right:0;height:200%;${top ? "top:0" : "bottom:0"};display:flex;align-items:center;justify-content:center;font:700 ${size}vmin 'Roboto Condensed',sans-serif;color:#d6d6d6;font-variant-numeric:tabular-nums">${v}</div></div>`;
+    }
+    function zenFlip(box, parts) {
+      const w = parts.length > 2 ? 40 : 58, size = parts.length > 2 ? 30 : 46;
+      if (box.children.length !== parts.length) box.innerHTML = parts.map(() => `<div style="position:relative;width:${w}vmin;height:${w}vmin;perspective:600px"></div>`).join("");
+      parts.forEach((v, n) => {
+        const c = box.children[n], old = c.dataset.v;
+        if (old === v) return;
+        c.dataset.v = v;
+        if (old === undefined) { c.innerHTML = zenHalf(v, true, size) + zenHalf(v, false, size); return; }
+        c.innerHTML = zenHalf(v, true, size) + zenHalf(old, false, size) + zenHalf(old, true, size) + zenHalf(v, false, size);
+        const top = c.children[2], bot = c.children[3];
+        top.style.transformOrigin = "bottom"; bot.style.transformOrigin = "top";
+        top.animate([{ transform: "rotateX(0)" }, { transform: "rotateX(-90deg)" }], { duration: 250, easing: "ease-in", fill: "forwards" });
+        bot.animate([{ transform: "rotateX(90deg)" }, { transform: "rotateX(0)" }], { duration: 250, delay: 250, easing: "ease-out", fill: "both" });
+      });
+    }
+    function zenAnalog(d) {
+      const hand = (a, len, w, c) => `<line x1="100" y1="100" x2="100" y2="${100 - len}" stroke="${c}" stroke-width="${w}" stroke-linecap="round" transform="rotate(${a} 100 100)"/>`;
+      let k = "";
+      for (let n = 1; n <= 12; n++) k += `<text x="${100 + 76 * Math.sin(n * Math.PI / 6)}" y="${106 - 76 * Math.cos(n * Math.PI / 6)}" text-anchor="middle" font-size="17" font-weight="600" fill="#fff">${n}</text>`;
+      const y = d.getFullYear(), m = d.getMonth();
+      let c = [..."SMTWTFS"].map((x) => `<b style="color:#888">${x}</b>`).join("") + "<span></span>".repeat(new Date(y, m, 1).getDay());
+      for (let n = 1; n <= new Date(y, m + 1, 0).getDate(); n++) c += `<span style="border-radius:50%;${n === d.getDate() ? "background:#ff453a" : ""}">${n}</span>`;
+      return `<svg viewBox="0 0 200 200" style="width:62vmin;height:62vmin">${k}${hand(d.getHours() % 12 * 30 + d.getMinutes() / 2, 45, 7, "#fff")}${hand(d.getMinutes() * 6, 68, 5, "#fff")}${hand(d.getSeconds() * 6, 80, 1.5, "#ff9f0a")}</svg><div style="display:grid;grid-template-columns:repeat(7,8vmin);text-align:center;font-size:4vmin;line-height:8vmin">${c}</div>`;
+    }
+    function zenTick() {
+      let o = document.getElementById("zfs");
+      if (state.view !== "app" || state.tab !== "focus" || !state.zen) { if (o) o.remove(); return; }
+      if (!o) {
+        o = document.createElement("div"); o.id = "zfs"; zfs.until = 0;
+        o.innerHTML = `<div style="display:flex;gap:3vmin;align-items:center"></div><div style="color:#8e8e93;font-size:15px"></div><div style="position:absolute;bottom:5vmin;display:flex;gap:12px;transition:opacity .3s"></div>`;
+        o.onclick = (e) => {
+          const a = e.target.dataset.z, t = Date.now();
+          if (a === "exit" || (!a && t - zfs.tap < 350)) { state.zen = false; o.remove(); render(); return; }
+          if (a) { zfs[a] = !zfs[a]; try { localStorage.setItem("zoned_analog", zfs.analog ? "1" : "0"); } catch {} }
+          zfs.tap = a ? 0 : t; zfs.until = t + 3000; zenTick();
+        };
+        document.body.appendChild(o);
+      }
+      const tall = innerHeight > innerWidth;
+      o.style.cssText = `position:fixed;z-index:999;background:#000;color:#fff;left:50%;top:50%;width:${Math.max(innerWidth, innerHeight)}px;height:${Math.min(innerWidth, innerHeight)}px;transform:translate(-50%,-50%) rotate(${tall ? 90 : 0}deg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5vmin;touch-action:manipulation`;
+      const [box, label, bar] = o.children, d = new Date(), pad = (n) => String(n).padStart(2, "0");
+      const task = state.tasks.find((t) => t.id === state.activeTaskId);
+      const left = (document.getElementById("live-timer-readout")?.textContent || "00:00:00").trim().replace(/^00:/, "");
+      const now = `${d.getHours() % 12 || 12}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+      if (zfs.analog) { box.innerHTML = zenAnalog(d); box.style.gap = "8vmin"; }
+      else { if (box.querySelector("svg")) box.innerHTML = ""; box.style.gap = "3vmin"; zenFlip(box, (zfs.real ? now : left).split(":")); }
+      label.textContent = `${task ? task.name : "Focus"} · ${zfs.real || zfs.analog ? left + " left" : now.slice(0, -3) + (d.getHours() < 12 ? " AM" : " PM")}`;
+      const key = `${zfs.real}${zfs.analog}`;
+      if (bar.dataset.k !== key) {
+        bar.dataset.k = key;
+        const btn = (z, t) => `<button type="button" data-z="${z}" style="padding:10px 18px;border-radius:99px;background:#2c2c2e;color:#ddd;font-size:13px">${t}</button>`;
+        bar.innerHTML = (zfs.analog ? "" : btn("real", zfs.real ? "Task timer" : "Clock")) + btn("analog", zfs.analog ? "Flip" : "Analog") + btn("exit", "Exit");
+      }
+      const on = Date.now() < zfs.until;
+      bar.style.opacity = on ? 1 : 0; bar.style.pointerEvents = on ? "auto" : "none";
+    }
+    setInterval(zenTick, 250);
+    matchMedia("(orientation: landscape)").addEventListener("change", (e) => {
+      if (state.view === "app" && state.tab === "focus") { state.zen = e.matches; render(); }
+    });
 
     function render() {
       syncActiveTaskState(state.selectedDateKey);
@@ -4614,17 +4602,20 @@
             ghost.textContent = task.name;
           };
 
-          const onUp = () => {
+          const onUp = (upEv) => {
+            const cancelled = upEv && upEv.type === "pointercancel";
             if (window.__zonedExpandTimer) {
               clearTimeout(window.__zonedExpandTimer);
               window.__zonedExpandTimer = null;
             }
             window.removeEventListener("pointermove", onMove);
             window.removeEventListener("pointerup", onUp);
+            window.removeEventListener("pointercancel", onUp);
             el.classList.remove("is-dragging");
             if (ghost) ghost.remove();
             clearDragHighlights();
             state.dragging = false;
+            if (cancelled) return;
             if (!moved) {
               openTaskEditor(task.id);
               return;
@@ -4637,7 +4628,7 @@
                 openProSheet(formatShortDate(targetKey), { type: "move", taskId: task.id, dateKey: targetKey });
                 return;
               }
-              task.dateKey = targetKey;
+              keepRecord(task).dateKey = targetKey;
               state.selectedDateKey = targetKey;
               showPhoneToast(`Moved to ${formatShortDate(targetKey)}`);
               render();
@@ -4648,8 +4639,9 @@
                 return;
               }
               const cols = getCollisions(state.selectedDateKey, dropStartMin, task.durationMin, task.id);
-              task.type = "time";
-              task.startMin = dropStartMin;
+              const dest = dropStartMin === task.startMin ? task : keepRecord(task);
+              dest.type = "time";
+              dest.startMin = dropStartMin;
               showPhoneToast(cols.length > 0 ? `Moved to ${formatMinToTime(dropStartMin)} (overlap)` : `Scheduled ${formatMinToTime(dropStartMin)}`);
               render();
             }
@@ -4657,12 +4649,18 @@
 
           window.addEventListener("pointermove", onMove, { passive: false });
           window.addEventListener("pointerup", onUp);
+          window.addEventListener("pointercancel", onUp);
         });
       });
 
-      // Empty timeline slot click / vertical drag-to-create
+      // Empty timeline slot: press and hold, then optionally drag, to create
       const track = document.getElementById("cal-timeline-track");
       if (track) {
+        let armed = false;
+        track.style.userSelect = track.style.webkitUserSelect = "none";
+        track.addEventListener("contextmenu", (ev) => ev.preventDefault());
+        // once the hold has registered, dragging sizes the task and must not scroll
+        track.addEventListener("touchmove", (ev) => { if (armed) ev.preventDefault(); }, { passive: false });
         track.addEventListener("pointerdown", (e) => {
           if (e.target.closest(".cal-event-block") || e.target.closest(".start-task-btn") || e.target.closest(".delete-task-btn")) return;
           if (e.button !== undefined && e.button !== 0) return;
@@ -4672,26 +4670,42 @@
           let durMin = 60;
           const preview = document.getElementById("cal-slot-preview");
           let dragged = false;
+          armed = false;
+          const showPreview = () => {
+            if (!preview) return;
+            const cols = getCollisions(state.selectedDateKey, anchorMin, durMin);
+            preview.style.top = `${((anchorMin - TL_START_HOUR * 60) / 60) * TL_HOUR_PX + 1}px`;
+            preview.style.height = `${Math.max(26, (durMin / 60) * TL_HOUR_PX - 2)}px`;
+            preview.classList.toggle("collides", cols.length > 0);
+            preview.classList.remove("hidden");
+          };
+          const holdTimer = setTimeout(() => { armed = true; nativeHaptic("tap"); showPreview(); }, 450);
+          const stop = () => {
+            clearTimeout(holdTimer);
+            window.removeEventListener("pointermove", onMove);
+            window.removeEventListener("pointerup", onUp);
+            window.removeEventListener("pointercancel", stop);
+            if (preview) preview.classList.add("hidden");
+            armed = false;
+          };
 
           const onMove = (ev) => {
+            if (!armed) {
+              if (Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) > 10) stop();
+              return;
+            }
             if (Math.abs(ev.clientY - e.clientY) < 10 && !dragged) return;
             dragged = true;
             const curRaw = TL_START_HOUR * 60 + ((ev.clientY - tRect.top) / TL_HOUR_PX) * 60;
             const snappedEnd = Math.max(anchorMin + 30, Math.min(TL_END_HOUR * 60, Math.round(curRaw / 30) * 30));
             durMin = snappedEnd - anchorMin;
-            if (preview) {
-              const cols = getCollisions(state.selectedDateKey, anchorMin, durMin);
-              preview.style.top = `${((anchorMin - TL_START_HOUR * 60) / 60) * TL_HOUR_PX + 1}px`;
-              preview.style.height = `${Math.max(26, (durMin / 60) * TL_HOUR_PX - 2)}px`;
-              preview.classList.toggle("collides", cols.length > 0);
-              preview.classList.remove("hidden");
-            }
+            showPreview();
           };
 
           const onUp = () => {
-            window.removeEventListener("pointermove", onMove);
-            window.removeEventListener("pointerup", onUp);
-            if (preview) preview.classList.add("hidden");
+            const held = armed;
+            stop();
+            if (!held) return;
             const selOff = offsetFromDateKey(state.selectedDateKey);
             if (isLockedOffset(selOff)) {
               openProSheet(formatShortDate(state.selectedDateKey), { type: "create", dateKey: state.selectedDateKey, startMin: anchorMin, durationMin: durMin });
@@ -4702,6 +4716,7 @@
 
           window.addEventListener("pointermove", onMove);
           window.addEventListener("pointerup", onUp);
+          window.addEventListener("pointercancel", stop);
         });
       }
     }
@@ -4884,7 +4899,7 @@
       const completeStreakBtn = document.getElementById("btn-complete-streak");
       if (completeStreakBtn) completeStreakBtn.onclick = () => {
         if (state.streakCompletedToday) fireStreakCelebration(state.streakDays);
-        else logFocusMinutes(Math.max(15, state.dailyGoal - state.todayMinutes), true);
+        else { const sec = Math.min(60, Math.max(1, state.dailyGoal - state.todayMinutes)) * 60; state.timerTargetSec = sec; state.timerRemainingSec = sec; state.timerSessionSec = 0; state.tab = "focus"; render(); }
       };
 
       document.querySelectorAll(".goal-btn").forEach((btn) => {
@@ -4942,6 +4957,7 @@
 
     // Native Android Bridge Helpers (graceful no-op on plain web)
     function nativeHaptic(type = "tap") {
+      try { if (navigator.vibrate && navigator.vibrate(type === "strong" ? 60 : 30)) return; } catch {}
       if (window.ZonedNative) {
         try { window.ZonedNative.haptic(type); } catch {}
       }
@@ -5111,14 +5127,13 @@
         if (state.timerSessionSec >= state.timerTargetSec) {
           state.running = false;
           _lastNotifKey = "";
-          playChime("streak");
+          zonedAlarm("Time\u2019s up", (getActiveTask()?.name || "Focus") + " \u00b7 your focus time is over");
           nativeHaptic("success");
-          showPhoneToast("Focus Timer complete! Log a note");
           if (window.ZonedNative) {
             try {
               const tk = getActiveTask();
               window.ZonedNative.stopLiveTimer();
-              window.ZonedNative.triggerAlert("Focus Timer Complete", (tk?.name || "Focus") + " · Tap to log a note", getProfileAccent());
+              if (document.hidden) window.ZonedNative.triggerAlert("Focus Timer Complete", (tk?.name || "Focus") + " · Tap to log a note", getProfileAccent());
             } catch {}
           }
           renderLiveTimerNotif();
@@ -5145,6 +5160,518 @@
     // Boot: hydrate saved state, render immediately, show Welcome Intro on first launch only
     hydrateNativeState();
     state.platform = "android";
+    // Real focus log: only time actually spent on the timer counts
+    const sampleIds = [101, 102, 103, 104, 105, 106];
+    let focusLog = [];
+    try { focusLog = JSON.parse(localStorage.getItem("zoned_log") || "[]"); } catch {}
+    try {
+      if (!localStorage.getItem("zoned_clean")) {
+        state.tasks = state.tasks.filter((t) => t.name !== "LeetCode Speed Sprint" && !(t.notes || []).some((n) => sampleIds.includes(n.id)));
+        state.bestStreak = 0; localStorage.setItem("zoned_clean", "1");
+      }
+    } catch {}
+    const dayKey = (d) => `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+    function dayMins(d) { const k = dayKey(d); return Math.floor(focusLog.filter((e) => e.d === k).reduce((a, e) => a + e.s, 0) / 60); }
+    function syncStreak() {
+      const d = new Date();
+      state.todayMinutes = dayMins(d);
+      state.streakCompletedToday = state.todayMinutes >= state.dailyGoal;
+      if (!state.streakCompletedToday) d.setDate(d.getDate() - 1);
+      let n = 0;
+      while (dayMins(d) >= state.dailyGoal) { n++; d.setDate(d.getDate() - 1); }
+      state.streakDays = n; state.bestStreak = Math.max(state.bestStreak, n);
+    }
+    getInsightsMetrics = function () {
+      const range = state.insightsRange, days = range === "all" ? 36500 : range === "30d" ? 30 : 7;
+      const from = new Date(); from.setHours(0, 0, 0, 0); from.setDate(from.getDate() - days + 1);
+      const rows = focusLog.filter((e) => e.at >= from.getTime());
+      const mins = (list) => Math.round(list.reduce((a, e) => a + e.s, 0) / 60);
+      const categories = CATEGORY_LIST.map((id) => ({ id, mins: mins(rows.filter((e) => e.c === id)), noteCount: 0 }));
+      const totalMins = categories.reduce((a, c) => a + c.mins, 0);
+      categories.forEach((c) => (c.pct = totalMins ? Math.round((c.mins / totalMins) * 100) : 0));
+      categories.sort((a, b) => b.mins - a.mins);
+      const tasks = [...new Set(rows.map((e) => e.t))].map((id) => {
+        const r = rows.filter((e) => e.t === id);
+        return { id, name: r[r.length - 1].n, categoryId: r[0].c, totalMins: mins(r), notes: [] };
+      }).sort((a, b) => b.totalMins - a.totalMins);
+      const week = [6, 5, 4, 3, 2, 1, 0].map((ago) => { const d = new Date(); d.setDate(d.getDate() - ago); return d; });
+      const vals = week.map(dayMins), max = Math.max(1, ...vals);
+      Object.values(INSIGHTS_DATA).forEach((x) => { x.bars = vals.map((v) => Math.round((v / max) * 100)); x.labels = week.map((d) => "SMTWTFS"[d.getDay()]); });
+      return { totalMins, categories, tasks, totalNotes: 0 };
+    };
+    let lastSec = state.timerSessionSec || 0;
+    setInterval(() => {
+      const cur = state.timerSessionSec || 0, add = cur - lastSec;
+      lastSec = cur;
+      if (add <= 0) return;
+      const t = state.tasks.find((x) => x.id === state.activeTaskId), now = new Date();
+      const e = { d: dayKey(now), t: t ? t.id : 0, n: t ? t.name : "Focus", c: t ? t.categoryId : "other" };
+      const row = focusLog.find((x) => x.d === e.d && x.t === e.t);
+      if (row) { row.s += add; row.n = e.n; } else focusLog.push({ ...e, s: add, at: now.getTime() });
+      try { localStorage.setItem("zoned_log", JSON.stringify(focusLog)); } catch {}
+      syncStreak();
+    }, 1000);
+    syncStreak();
+
+    // Gestures, swipe delete, edit, copy to days
+    const css = document.createElement("style");
+    css.textContent = `[data-delete-task],.delete-task-btn,[data-ctype],.cdur-btn{display:none!important}
+      div:has(>[data-ctype]){display:none!important}
+      div:has(>.cdur-btn){display:block!important;background:none!important}
+      div:has(>.cdur-btn)::after{content:"Set your focus time in the Focus tab using the dial.";font-size:13px;color:var(--z-ink-3)}
+      :has(>.app-tab-btn){margin:0 12px 10px!important;border-radius:28px!important;background:color-mix(in srgb,var(--z-elev) 55%,transparent)!important;backdrop-filter:blur(22px) saturate(180%);border:1px solid rgba(255,255,255,.45)!important;box-shadow:0 8px 28px rgba(0,0,0,.12)}
+      .app-tab-btn{border-radius:22px;transition:background .3s,transform .3s}
+      body[data-t=focus] [data-tab=focus],body[data-t=schedule] [data-tab=schedule],body[data-t=streaks] [data-tab=streaks],body[data-t=insights] [data-tab=insights]{background:rgba(120,120,128,.16);box-shadow:inset 0 1px 0 rgba(255,255,255,.6)}`;
+    document.head.appendChild(css);
+    setInterval(() => { if (document.body.dataset.t !== state.tab) document.body.dataset.t = state.tab; }, 150);
+    function ask(title, choices) {
+      const o = document.createElement("div");
+      o.id = "ask";
+      const themed = document.querySelector("[data-app-theme]");
+      ["data-app-theme", "data-app-profile"].forEach((k) => themed?.hasAttribute(k) && o.setAttribute(k, themed.getAttribute(k)));
+      o.style.cssText = "position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.45);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);display:flex;align-items:flex-end;justify-content:center;padding:12px 12px 28px";
+      o.innerHTML = `<div class="sheet-enter" style="background:var(--z-elev);color:var(--z-ink);border:1px solid var(--z-line);border-radius:26px;width:100%;max-width:380px;text-align:center;padding:8px 16px 16px"><div style="width:36px;height:4px;border-radius:4px;background:var(--z-ink);opacity:.25;margin:0 auto"></div><p style="padding:18px 4px;font-size:16px;font-weight:600"></p></div>`;
+      o.querySelector("p").textContent = title;
+      [...choices, ["Cancel"]].forEach(([text, run, red]) => {
+        const b = document.createElement("button");
+        b.textContent = text;
+        const main = text !== "Cancel" && !red;
+        b.style.cssText = `display:block;width:100%;padding:13px;margin-top:8px;border-radius:99px;font-size:15px;font-weight:600;background:${main ? "var(--z-blue)" : "var(--z-fill)"};color:${main ? "#fff" : red ? "#ff3b30" : "var(--z-ink)"}`;
+        b.onclick = () => { o.remove(); if (run) run(); };
+        o.firstChild.appendChild(b);
+      });
+      document.body.appendChild(o);
+    }
+    function removeTasks(match) { state.tasks = state.tasks.filter((t) => !match(t)); nativeHaptic("tap"); render(); }
+    function confirmDelete(id) {
+      const t = state.tasks.find((x) => String(x.id) === String(id));
+      if (!t) return;
+      const copies = t.group ? state.tasks.filter((x) => x.group === t.group).length : 1;
+      if (copies < 2) return ask(`Delete “${t.name}”?`, [["Delete", () => removeTasks((x) => x === t), true]]);
+      ask(`“${t.name}” has been copied`, [
+        ["Delete this day only", () => removeTasks((x) => x === t), true],
+        ["Delete all copies", () => ask(`Delete all ${copies} copies?`, [["Delete all", () => removeTasks((x) => x.group === t.group), true]]), true],
+      ]);
+    }
+    function copyTask(id, days) {
+      const t = state.tasks.find((x) => String(x.id) === String(id));
+      if (!t) return;
+      t.group = t.group || `g${Date.now()}`;
+      const [y, m, d] = t.dateKey.split("-").map(Number), padded = t.dateKey.length === 10;
+      for (let n = 1; n <= days; n++) {
+        const x = new Date(y, m - 1, d + n), p = (v) => (padded ? String(v).padStart(2, "0") : v);
+        const key = `${x.getFullYear()}-${p(x.getMonth() + 1)}-${p(x.getDate())}`;
+        if (!state.tasks.some((o) => o.group === t.group && o.dateKey === key)) state.tasks.push({ ...t, id: `${t.id}-${n}`, dateKey: key, done: false, completed: false, notes: [] });
+      }
+      render();
+    }
+    setInterval(() => {
+      let b = document.getElementById("copy-days");
+      if (!(state.composerOpen && state.editingTaskId)) return b && b.remove();
+      if (b) return;
+      b = document.createElement("button");
+      b.id = "copy-days"; b.textContent = "Copy to next days";
+      b.style.cssText = "position:fixed;top:40px;left:50%;transform:translateX(-50%);z-index:900;padding:10px 18px;border-radius:99px;background:#fff;color:#0071e3;font-weight:600;box-shadow:0 4px 16px rgba(0,0,0,.2)";
+      b.onclick = () => {
+        const id = state.editingTaskId, pro = Boolean(state.isPremium);
+        ask("Copy this task daily for", (pro ? [14, 30, 90] : [14]).map((n) => [`Next ${n} days`, () => copyTask(id, n)]));
+      };
+      document.body.appendChild(b);
+    }, 200);
+    document.addEventListener("click", (e) => {
+      const play = state.tab === "schedule" && e.target.closest("[data-start-task]");
+      if (!play) return;
+      e.stopPropagation();
+      openTaskEditor(state.tasks.find((t) => String(t.id) === play.dataset.startTask)?.id);
+    }, true);
+    setInterval(() => {
+      if (state.tab !== "schedule") return;
+      document.querySelectorAll("[data-start-task]:not([data-edit])").forEach((b) => {
+        b.dataset.edit = "1"; b.setAttribute("aria-label", "Edit task"); b.textContent = "✎";
+      });
+    }, 150);
+    let g = null;
+    document.addEventListener("touchstart", (e) => {
+      const p = e.touches[0], el = e.target, sheet = el.closest('[id$="sheet-mount"]');
+      let scroller = el;
+      while (scroller && scroller !== sheet && !scroller.scrollTop) scroller = scroller.parentElement;
+      g = { x: p.clientX, y: p.clientY, sheet, atTop: scroller === sheet, task: el.closest("[data-drag-task]"), block: el.closest("#zfs,#ask,svg,input,textarea,.overflow-x-auto,[id*=calendar],[data-date]"), step: 0 };
+      if (g.task) nativeHaptic("tap");
+    }, { capture: true, passive: true });
+    document.addEventListener("touchmove", (e) => {
+      if (!g || !g.task) return;
+      const step = Math.round((e.touches[0].clientY - g.y) / 24);
+      if (step !== g.step) { g.step = step; nativeHaptic("tap"); }
+    }, { capture: true, passive: true });
+    document.addEventListener("touchend", (e) => {
+      if (!g) return;
+      const dx = e.changedTouches[0].clientX - g.x, dy = e.changedTouches[0].clientY - g.y, at = g;
+      g = null;
+      if (at.sheet) return;
+      if (Math.abs(dx) < 60 || Math.abs(dy) > 45) return;
+      if (at.task) { if (dx < 0) confirmDelete(at.task.dataset.dragTask); return; }
+      if (e.target.closest(":has(>.app-tab-btn)")) return;
+      if (at.block || state.zen || state.onboardingOpen || state.view !== "app") return;
+      const tabs = ["focus", "schedule", "streaks", "insights"], next = tabs[tabs.indexOf(state.tab) + (dx < 0 ? 1 : -1)];
+      if (!next) return;
+      state.tab = next; render(); nativeHaptic("tap");
+      document.querySelector(".app-tab-btn")?.parentElement.previousElementSibling?.animate([{ transform: `translateX(${dx < 0 ? 40 : -40}px)`, opacity: 0.4 }, { transform: "none", opacity: 1 }], { duration: 240, easing: "ease-out" });
+    }, { capture: true, passive: true });
+
+    document.addEventListener("click", (e) => {
+      if (!e.target.closest("#btn-delete-editing-task")) return;
+      e.stopPropagation();
+      const id = state.editingTaskId;
+      state.composerOpen = false; state.editingTaskId = null; render(); renderComposerSheet();
+      confirmDelete(id);
+    }, true);
+    const introTimer = setInterval(() => {
+      if (state.onboardingOpen || state.view !== "app" || document.getElementById("ask")) return;
+      clearInterval(introTimer);
+      try { if (localStorage.getItem("zoned_tabs")) return; localStorage.setItem("zoned_tabs", "1"); } catch {}
+      ask("Focus: run your timer. Schedule: plan your day. Streaks: keep your run. Insights: see your time. Swipe to move between them.", []);
+      document.querySelector("#ask button").textContent = "Got it";
+    }, 1500);
+
+    const $ = (q) => document.querySelector(q), store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch {} return null; };
+    const st = document.createElement("style");
+    st.textContent = `:has(>.app-tab-btn){position:relative;transition:transform .3s;background:linear-gradient(160deg,color-mix(in srgb,var(--z-blue) 10%,transparent),color-mix(in srgb,var(--z-elev) 30%,transparent))!important;backdrop-filter:blur(14px) saturate(220%) brightness(1.06)!important;box-shadow:inset 0 1px 1px rgba(255,255,255,.8),inset 0 -1px 2px rgba(255,255,255,.35),0 10px 30px rgba(0,0,0,.16)!important}
+      body[data-t] .app-tab-btn[data-tab]{background:none!important;box-shadow:none!important;position:relative;z-index:1}
+      #drop{position:absolute;top:4px;bottom:4px;border-radius:24px;background:color-mix(in srgb,var(--z-blue) 16%,transparent);box-shadow:inset 0 1px 2px rgba(255,255,255,.9),inset 0 -2px 6px color-mix(in srgb,var(--z-blue) 25%,transparent);transition:left .35s cubic-bezier(.3,1.4,.5,1),transform .2s}
+      @property --a{syntax:"<angle>";inherits:false;initial-value:0deg} @keyframes glow{to{--a:360deg}}
+      #copy-days{position:static!important;transform:none!important;display:block;margin:8px auto;border:2px solid transparent!important;color:var(--z-blue)!important;background:linear-gradient(var(--z-elev),var(--z-elev)) padding-box,conic-gradient(from var(--a),transparent,var(--z-blue),transparent 40%) border-box!important;box-shadow:0 0 16px color-mix(in srgb,var(--z-blue) 45%,transparent)!important;animation:glow 2.5s linear infinite}`;
+    document.head.appendChild(st);
+
+    // Reminder tones
+    const TONES = { Chime: [660, 880], Bell: [988, 1319, 988], Marimba: [523, 659, 784], Pulse: [440, 440, 440] };
+    let tone = function (name) {
+      try {
+        const c = new AudioContext();
+        (TONES[name] || TONES.Chime).forEach((hz, i) => {
+          const o = c.createOscillator(), v = c.createGain(), t = c.currentTime + i * 0.22;
+          o.frequency.value = hz; v.gain.setValueAtTime(0.25, t); v.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
+          o.connect(v).connect(c.destination); o.start(t); o.stop(t + 0.5);
+        });
+      } catch {}
+    };
+    playChime = () => tone(store("zoned_tone"));
+
+    // Custom labels
+    const BASE = [...CATEGORY_LIST];
+    let labels = []; try { labels = JSON.parse(store("zoned_labels") || "[]"); } catch {}
+    const addCat = (l) => { CATEGORIES[l.id] = { id: l.id, label: l.label.replace(/[<>&"]/g, ""), light: l.color, dark: l.color, softLight: l.color + "22", softDark: l.color + "33" }; if (!CATEGORY_LIST.includes(l.id)) CATEGORY_LIST.push(l.id); };
+    labels.forEach(addCat);
+    const saveLabels = () => store("zoned_labels", JSON.stringify(labels));
+    function labelBox(old) {
+      ask(old ? "Rename label" : "New label", ["#af52de", "#ff2d55", "#ff9500", "#30b0c7"].map((color, i) => [["Save purple", "Save pink", "Save orange", "Save teal"][i], () => {
+        const name = input.value.trim(); if (!name) return;
+        const l = old || { id: "l" + Date.now() }; l.label = name; l.color = color;
+        if (!old) labels.push(l);
+        addCat(l); saveLabels(); if (state.composerOpen) state.composerCategory = l.id; render(); renderComposerSheet();
+      }]));
+      const input = document.createElement("input");
+      input.placeholder = "Label name"; input.value = old ? old.label : "";
+      input.style.cssText = "width:85%;margin:0 0 12px;padding:10px;border:1px solid #ddd;border-radius:10px";
+      $("#ask p").after(input);
+    }
+    function labelMenu(l) {
+      const count = state.tasks.filter((t) => t.categoryId === l.id).length;
+      ask(l.label, [["Rename", () => labelBox(l)], ["Delete", () => ask(`Delete ${l.label}? Its ${count} tasks move to Other.`, [["Delete", () => {
+        state.tasks.forEach((t) => t.categoryId === l.id && (t.categoryId = "other"));
+        focusLog.forEach((x) => x.c === l.id && (x.c = "other")); store("zoned_log", JSON.stringify(focusLog));
+        labels = labels.filter((x) => x !== l); saveLabels(); CATEGORY_LIST.splice(CATEGORY_LIST.indexOf(l.id), 1); delete CATEGORIES[l.id];
+        state.composerCategory = "other"; render(); renderComposerSheet();
+      }, true]]), true]]);
+    }
+    let hold;
+    document.addEventListener("touchstart", (e) => {
+      const chip = e.target.closest("[data-ccat]"), l = chip && !BASE.includes(chip.dataset.ccat) && labels.find((x) => x.id === chip.dataset.ccat);
+      if (l) hold = setTimeout(() => { nativeHaptic("tap"); labelMenu(l); }, 550);
+    }, { passive: true });
+    ["touchend", "touchmove", "touchcancel"].forEach((n) => document.addEventListener(n, () => clearTimeout(hold), { passive: true }));
+
+    // Past time guard
+    const dateOf = (key) => { const [y, m, d] = key.split("-").map(Number); return new Date(y, m - 1, d); };
+    const isPast = (key, min) => dateOf(key).getTime() + min * 60000 <= Date.now();
+    document.addEventListener("click", (e) => {
+      const b = e.target.closest("button");
+      if (!b || !state.composerOpen || !b.closest('[id$="sheet-mount"]') || !/^(Continue|Save|Add|Create)/.test(b.textContent.trim())) return;
+      const old = state.tasks.find((t) => t.id === state.editingTaskId);
+      if (old ? old.startMin === state.composerStartMin && old.dateKey === state.selectedDateKey : state.composerStep < 2) return;
+      if (isPast(state.selectedDateKey, state.composerStartMin)) { e.stopPropagation(); nativeHaptic("tap"); ask("This time has already passed. Pick a later time.", []); }
+    }, true);
+    let moved;
+    window.addEventListener("pointerdown", (e) => {
+      const el = e.target.closest("[data-drag-task]"), t = el && state.tasks.find((x) => String(x.id) === el.dataset.dragTask);
+      moved = t && { t, key: t.dateKey, min: t.startMin };
+    }, { capture: true, passive: true });
+    window.addEventListener("pointerup", () => {
+      const m = moved; moved = null;
+      if (m) setTimeout(() => {
+        if ((m.t.startMin === m.min && m.t.dateKey === m.key) || isPast(m.key, m.min) === isPast(m.t.dateKey, m.t.startMin)) return;
+        nativeHaptic("tap");
+        ask(isPast(m.t.dateKey, m.t.startMin) ? "This time has already passed. Move anyway?" : "Move to an upcoming time?", [["Move"]]);
+        [...document.querySelectorAll("#ask button")].pop().onclick = () => { $("#ask").remove(); m.t.startMin = m.min; m.t.dateKey = m.key; render(); };
+      }, 150);
+    }, { capture: true, passive: true });
+
+    // Sheet extras, droplet, red line, tone setting
+    let lastLeft = "0px", lastTab = "", centre = true;
+    document.addEventListener("visibilitychange", () => (centre = true));
+    setInterval(() => {
+      const panel = $('#composer-backdrop > *');
+      const copy = $("#copy-days"); if (panel && copy && copy.parentElement === document.body) panel.appendChild(copy);
+      const chip = $("[data-ccat]");
+      if (chip && !$("#add-label")) { const b = document.createElement("button"); b.id = "add-label"; b.type = "button"; b.textContent = "+"; b.style.cssText = "padding:4px 14px;border-radius:99px;border:1px solid var(--z-line);color:var(--z-blue);flex:none"; b.onclick = () => labelBox(); chip.parentElement.appendChild(b); }
+      const theme = $("#theme-backdrop > *");
+      if (theme && !$("#tones")) {
+        const d = document.createElement("div"); d.id = "tones"; d.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;padding:10px;font-size:13px;color:var(--z-ink)";
+        d.innerHTML = '<b style="width:100%">Reminder tone</b>';
+        Object.keys(TONES).forEach((n) => { const b = document.createElement("button"); b.textContent = n; const paint = () => (b.style.cssText = `padding:8px 14px;border-radius:99px;border:2px solid ${(store("zoned_tone") || "Chime") === n ? "var(--z-blue)" : "var(--z-line)"}`); paint(); b.onclick = () => { store("zoned_tone", n); tone(n); d.remove(); }; d.appendChild(b); });
+        theme.appendChild(d);
+      }
+      const tab = $(`.app-tab-btn[data-tab="${state.tab}"]`);
+      if (tab) {
+        let drop = $("#drop");
+        if (!drop) { drop = document.createElement("span"); drop.id = "drop"; drop.style.left = lastLeft; tab.parentElement.appendChild(drop); drop.offsetWidth; }
+        drop.style.width = tab.offsetWidth + "px";
+        if (!drop.dataset.drag) drop.style.left = lastLeft = tab.offsetLeft + "px";
+        if (state.tab !== lastTab) { centre = true; tab.parentElement.style.transform = ""; }
+        lastTab = state.tab;
+      }
+      const line = $("#now-line"), sc = $("#schedule-scroll");
+      if (!line) centre = true;
+      if (line && sc && line.offsetParent && !state.dragging) {
+        const d = new Date(), top = ((d.getHours() * 60 + d.getMinutes() - TL_START_HOUR * 60) / 60) * TL_HOUR_PX + "px";
+        if (line.dataset.top !== top) { line.style.top = top; line.dataset.top = top; }
+        if (centre) { sc.scrollTop += line.getBoundingClientRect().top - sc.getBoundingClientRect().top - sc.clientHeight / 2; centre = false; }
+      }
+    }, 120);
+
+    // Droplet follows finger; bar hides on scroll; sheets follow swipe
+    let lastY = new WeakMap(), sheet = null;
+    document.addEventListener("scroll", (e) => {
+      const el = e.target, nav = $(".app-tab-btn")?.parentElement;
+      if (!nav || !el.scrollTop && el.scrollTop !== 0 || el.closest('[id$="sheet-mount"]')) return;
+      const d = el.scrollTop - (lastY.get(el) ?? el.scrollTop); lastY.set(el, el.scrollTop);
+      if (d > 4) nav.style.transform = "translateY(130%)"; else if (d < -4 || el.scrollTop < 5) nav.style.transform = "";
+    }, true);
+    document.addEventListener("touchstart", (e) => {
+      const m = e.target.closest('[id$="sheet-mount"]'), panel = m?.querySelector('[id$="backdrop"] > *');
+      let el = e.target; while (el && el !== m && !el.scrollTop) el = el.parentElement;
+      sheet = panel && el === m && !e.target.closest("svg,input") ? { panel, m, x: e.touches[0].clientX, y: e.touches[0].clientY, at: Date.now(), d: 0 } : null;
+    }, { passive: true });
+    document.addEventListener("touchmove", (e) => {
+      const p = e.touches[0], nav = e.target.closest(":has(>.app-tab-btn)"), drop = $("#drop");
+      if (nav && drop) { drop.dataset.drag = "1"; drop.style.left = Math.max(0, Math.min(nav.offsetWidth - drop.offsetWidth, p.clientX - nav.getBoundingClientRect().left - drop.offsetWidth / 2)) + "px"; drop.style.transform = "scale(1.12,.94)"; }
+      if (!sheet) return;
+      const dy = p.clientY - sheet.y;
+      if (dy < 10 || Math.abs(p.clientX - sheet.x) > dy) return;
+      e.preventDefault(); sheet.d = dy; sheet.panel.style.animation = sheet.panel.style.transition = "none"; sheet.panel.style.transform = `translateY(${dy}px)`;
+    }, { passive: false });
+    document.addEventListener("touchend", (e) => {
+      const drop = $("#drop");
+      if (drop?.dataset.drag) {
+        delete drop.dataset.drag; drop.style.transform = "";
+        const x = e.changedTouches[0].clientX, hit = [...document.querySelectorAll(".app-tab-btn")].find((b) => { const r = b.getBoundingClientRect(); return x >= r.left && x <= r.right; });
+        if (hit && hit.dataset.tab !== state.tab) { state.tab = hit.dataset.tab; render(); }
+      }
+      const h = sheet; sheet = null;
+      if (!h || !h.d) return;
+      const back = () => { h.panel.style.transition = "transform .25s"; h.panel.style.transform = ""; };
+      if (h.d < 110 && !(h.d > 40 && h.d / (Date.now() - h.at) > 0.5)) return back();
+      const close = () => { h.panel.style.transition = "transform .2s"; h.panel.style.transform = "translateY(110%)"; setTimeout(() => h.m.querySelector('[id$="backdrop"]')?.click(), 200); };
+      if (state.composerOpen && !state.editingTaskId && h.m.querySelector("input")?.value) { back(); ask("Discard this task?", [["Discard", close, true]]); } else close();
+    }, { passive: true });
+
+    // One shared audio context, woken by the first touch
+    let audio;
+    const wake = () => { try { audio = audio || new AudioContext(); if (audio.state === "suspended") audio.resume(); } catch {} return audio; };
+    ["touchstart", "touchend", "click"].forEach((n) => document.addEventListener(n, wake, { capture: true, passive: true }));
+    function beep(hz, delay, length, level) {
+      const c = wake(); if (!c) return;
+      const o = c.createOscillator(), v = c.createGain(), t = c.currentTime + delay;
+      o.frequency.value = hz; v.gain.setValueAtTime(level, t); v.gain.exponentialRampToValueAtTime(0.001, t + length);
+      o.connect(v).connect(c.destination); o.start(t); o.stop(t + length);
+    }
+    tone = (name) => (TONES[name] || TONES.Chime).forEach((hz, i) => beep(hz, i * 0.22, 0.5, 0.5));
+    // Timer dial: a click and a tick for every minute
+    let dialValue = "";
+    const readDial = () => document.getElementById("live-timer-readout")?.textContent.trim() || "";
+    document.addEventListener("touchstart", () => (dialValue = readDial()), { capture: true, passive: true });
+    document.addEventListener("touchmove", (e) => {
+      if (state.tab !== "focus" || state.running || !e.target.closest("svg")) return;
+      requestAnimationFrame(() => {
+        const now = readDial();
+        if (now && now !== dialValue) { dialValue = now; nativeHaptic("tap"); beep(1800, 0, 0.03, 0.2); }
+      });
+    }, { capture: true, passive: true });
+
+    // Zoned build: focus-alarm-1230
+    // Full-screen alarm: repeats the selected tone until stopped (1 minute at most)
+    const glowCss = document.createElement("style");
+    glowCss.textContent = `@keyframes zglow{0%,100%{box-shadow:0 0 18px 4px var(--z-blue),inset 0 0 14px var(--z-blue)}50%{box-shadow:0 0 60px 22px var(--z-blue),inset 0 0 36px var(--z-blue)}}`;
+    document.head.appendChild(glowCss);
+    var zonedAlarm = function (title, text) {
+      $("#zalarm")?.remove();
+      const o = document.createElement("div"); o.id = "zalarm";
+      const themed = $("[data-app-theme]");
+      ["data-app-theme", "data-app-profile"].forEach((k) => themed?.hasAttribute(k) && o.setAttribute(k, themed.getAttribute(k)));
+      o.style.cssText = "position:fixed;inset:0;z-index:1100;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px;padding:24px;text-align:center;background:rgba(0,0,0,.9);color:#fff";
+      o.innerHTML = '<div style="width:230px;height:230px;border-radius:50%;border:6px solid var(--z-blue);display:flex;align-items:center;justify-content:center;font-size:44px;font-weight:700;animation:zglow 1.4s ease-in-out infinite">00:00</div><div><b style="font-size:24px"></b><p style="margin-top:8px;opacity:.75"></p></div><button type="button" style="padding:14px 44px;border-radius:99px;background:var(--z-blue);color:#fff;font-size:16px;font-weight:600">Stop alarm</button>';
+      o.querySelector("b").textContent = title; o.querySelector("p").textContent = text;
+      if (title === "Coming up") o.querySelector("div").textContent = "\u23f0";
+      o.querySelector("button").onclick = () => o.remove();
+      document.body.appendChild(o);
+      const end = Date.now() + 60000;
+      const play = () => { if (!o.isConnected || Date.now() > end) return; playChime(); nativeHaptic("strong"); setTimeout(play, 1600); };
+      play();
+    };
+
+    // 2. Starting a task outside its calendar slot: warn, then move it to now
+    let shiftOk = false;
+    document.addEventListener("click", (e) => {
+      const btn = e.target.closest("#btn-timer-toggle");
+      if (!btn || shiftOk || state.running || state.timerSessionSec > 0) return;
+      const t = state.tasks.find((x) => x.id === state.activeTaskId);
+      if (!t || t.type !== "time") return;
+      const d = new Date(), now = d.getHours() * 60 + d.getMinutes();
+      if (t.dateKey === TODAY_KEY && now >= t.startMin && now < t.startMin + t.durationMin) return;
+      e.stopPropagation();
+      const when = (t.dateKey === TODAY_KEY ? "today" : "on " + formatShortDate(t.dateKey)) + " at " + formatTaskRange(t);
+      ask(`"${t.name}" is scheduled ${when}. It will be moved to the current time (${formatMinToTime(now)}) in your calendar.`, [["Move and start", () => {
+        const u = keepRecord(t); u.dateKey = TODAY_KEY; u.startMin = now; state.selectedDateKey = TODAY_KEY; state.activeTaskId = u.id;
+        rang.push([u.id, u.dateKey, u.startMin, u.remindMin, "start"].join("|")); store("zoned_rang", JSON.stringify(rang));
+        persistNativeState();
+        shiftOk = true; $("#btn-timer-toggle")?.click(); shiftOk = false;
+      }]]);
+    }, true);
+
+    // 4. Dial unwinds smoothly while the timer runs
+    (function unwind() {
+      requestAnimationFrame(unwind);
+      if (!state.running || state.ringDragging || state.tab !== "focus" || state.focusMode !== "timer") return;
+      const frac = Math.min(1, (Date.now() - _lastTickMs) / 1000);
+      const ratio = Math.max(0, state.timerTargetSec - state.timerSessionSec - frac) / getTimerDialMaxSec();
+      const g = getRingCoords(ratio), knob = $("#focus-knob-group"), arc = $("#focus-ring-arc");
+      if (knob) { knob.style.transition = "none"; knob.setAttribute("transform", `rotate(${(ratio * 360).toFixed(3)} 128 128)`); }
+      if (arc) { arc.style.transition = "none"; arc.setAttribute("stroke-dashoffset", g.offset.toFixed(2)); }
+    })();
+    const look = document.createElement("style");
+    look.textContent = `#composer-backdrop{justify-content:center!important;align-items:center!important;padding:14px}
+      #composer-backdrop>*{border-radius:28px!important;max-height:88%!important}`;
+    document.head.appendChild(look);
+
+    let sw = null;
+    document.addEventListener("touchstart", (e) => {
+      sw = state.composerOpen && e.target.closest("#composer-backdrop") && !e.target.closest("svg,input,.overflow-x-auto") ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
+    }, { capture: true, passive: true });
+    document.addEventListener("touchend", (e) => {
+      if (!sw) return;
+      const dx = e.changedTouches[0].clientX - sw.x, dy = e.changedTouches[0].clientY - sw.y; sw = null;
+      if (Math.abs(dx) < 60 || Math.abs(dy) > 45) return;
+      $(dx < 0 ? "#btn-step-next" : "#btn-step-back")?.click();
+    }, { capture: true, passive: true });
+
+    // Task reminders: notification plus a repeating tune, while the app is running
+    let asked = false;
+    const onPerm = window.__onNativeNotifPerm;
+    window.__onNativeNotifPerm = (status) => {
+      if (!asked) return onPerm(status);
+      asked = false; state.bgPermission = status === "granted" ? "granted" : "denied"; persistNativeState();
+    };
+    let rang = [];
+    try { rang = JSON.parse(store("zoned_rang") || "[]"); } catch {}
+    function ring(title, text) {
+      if (!nativeReady()) { try { window.ZonedNative?.triggerAlert(title, text, getProfileAccent()); } catch {} }
+      zonedAlarm(title, text);
+    }
+    // Native alarms (app closed). The full list is sent; the APK replaces the old one.
+    let sent = "", askedExact = false;
+    const nativeReady = () => !!window.ZonedNative?.scheduleAlarms && window.ZonedNative.canScheduleExactAlarms();
+    function syncAlarms() {
+      const n = window.ZonedNative;
+      if (!n?.scheduleAlarms) return;
+      const now = Date.now(), list = [];
+      for (const t of state.taskReminders ? state.tasks : []) {
+        if (!t.remind || t.done || t.completed || t.type !== "time" || !t.dateKey) continue;
+        const start = dateOf(t.dateKey).getTime() + t.startMin * 60000, color = getCat(t.categoryId).color;
+        if (t.remindMin && start - t.remindMin * 60000 > now) list.push({ id: t.id + "-early", at: start - t.remindMin * 60000, title: "Coming up", text: t.name + " in " + t.remindMin + " min", color });
+        if (start > now) list.push({ id: t.id + "-start", at: start, title: "Time to start", text: t.name, color });
+      }
+      try {
+        const json = JSON.stringify(list), exact = n.canScheduleExactAlarms();
+        if (json + exact !== sent) { n.scheduleAlarms(json); sent = json + exact; }
+        if (!list.length || state.composerOpen || $("#ask")) return;
+        if (state.bgPermission === "prompt" && !asked) { asked = true; n.requestNotificationPermission(); }
+        else if (!exact && !askedExact) {
+          askedExact = true;
+          ask("To ring reminders when Zoned is closed, allow Alarms & reminders.", [["Allow", () => n.requestExactAlarmPermission()]]);
+        }
+      } catch {}
+    }
+    setInterval(syncAlarms, 2000);
+
+    setInterval(() => {
+      if (!state.taskReminders || (document.hidden && nativeReady())) return;
+      const now = Date.now();
+      for (const t of state.tasks) {
+        if (!t.remind || t.done || t.completed || t.type !== "time" || !t.dateKey) continue;
+        if (state.bgPermission === "prompt" && !asked && window.ZonedNative && !state.composerOpen) { asked = true; try { window.ZonedNative.requestNotificationPermission(); } catch {} }
+        const start = dateOf(t.dateKey).getTime() + t.startMin * 60000;
+        const early = start - (t.remindMin || 0) * 60000;
+        const due = now >= start && now < start + 60000 ? "start" : now >= early && now < start ? "early" : "";
+        const key = [t.id, t.dateKey, t.startMin, t.remindMin, due].join("|");
+        if (!due || rang.includes(key)) continue;
+        rang = [...rang.slice(-50), key]; store("zoned_rang", JSON.stringify(rang));
+        ring(due === "start" ? "Time to start" : "Coming up", t.name + (due === "start" ? "" : " in " + Math.ceil((start - now) / 60000) + " min"));
+        break;
+      }
+    }, 3000);
+
+    function keepRecord(task) {
+      if (!focusLog.some((x) => x.t === task.id)) return task;
+      const copy = { ...task, id: Date.now(), notes: [], done: false, completed: false };
+      state.tasks.push(copy);
+      showPhoneToast("Your record is kept. A copy was made.");
+      return copy;
+    }
+    // Focus tab: don't auto-select an old task
+    let manualId = null, pickOnce = true;
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) pickOnce = true; });
+    setInterval(() => {
+      if (state.taskPickerOpen) { manualId = "picking"; return; }
+      if (manualId === "picking") manualId = state.activeTaskId;
+      const today = state.tasks.filter((t) => t.dateKey === TODAY_KEY);
+      const active = state.tasks.find((t) => t.id === state.activeTaskId);
+      if (!state.running && !state.timerSessionSec && active?.dateKey !== TODAY_KEY && state.activeTaskId !== manualId) {
+        const next = today[0]?.id ?? null;
+        if (next !== state.activeTaskId && pickOnce) { state.activeTaskId = next; render(); }
+        pickOnce = false;
+      }
+      const label = document.querySelector("#btn-pick-active-task .truncate");
+      if (label && !today.length && !state.tasks.some((t) => t.id === state.activeTaskId) && label.textContent !== "+ Create new task") label.textContent = "+ Create new task";
+    }, 200);
+    document.addEventListener("click", (e) => {
+      const pill = e.target.closest("#btn-pick-active-task");
+      if (!pill || pill.textContent.trim() !== "+ Create new task") return;
+      e.stopPropagation();
+      state.tab = "schedule"; state.selectedDateKey = TODAY_KEY; render();
+      document.getElementById("btn-add-task")?.click();
+    }, true);
+    // Insights: your notes instead of the export list
+    setInterval(() => {
+      const card = document.getElementById("insights-breakdown");
+      if (state.tab !== "insights" || !card || card.dataset.notes) return;
+      card.dataset.notes = "1";
+      const safe = (v) => String(v ?? "").replace(/</g, "&lt;");
+      const notes = state.tasks.flatMap((t) => (t.notes || []).map((n) => ({ t, n }))).sort((a, b) => b.n.id - a.n.id);
+      card.innerHTML = `<p class="font-semibold text-[14px]">Your notes</p>` + (notes.map(({ t, n }) => {
+        const at = n.id > 1e12 ? new Date(n.id - 200).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "";
+        return `<div style="border-top:1px solid var(--z-line);padding-top:10px"><p class="text-[14px]">${safe(n.text)}</p><p class="text-[12px]" style="color:var(--z-ink-2)">${safe(t.name)} · ${safe(CATEGORIES[n.categoryId || t.categoryId]?.label)} · ${at}${n.mins ? ` · ${n.mins} min` : ""}</p></div>`;
+      }).join("") || `<p class="text-[13px]" style="color:var(--z-ink-3)">No notes yet.</p>`);
+    }, 150);
+
     render();
     if (!state.onboardingSeen) {
       setTimeout(() => {
